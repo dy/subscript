@@ -1,6 +1,6 @@
 // Optional chaining operators - eval half
 import { operator, compile } from '../../parse.js';
-import { toKey, unsafeName } from '../access.js';
+import { toKey, unsafeName, elems } from '../access.js';
 
 operator('?.', (a, b) => (a = compile(a), b = toKey(b), unsafeName(b) ? () => undefined : ctx => a(ctx)?.[b]));
 operator('?.[]', (a, b) => (a = compile(a), b = compile(b), ctx => {
@@ -10,9 +10,7 @@ operator('?.[]', (a, b) => (a = compile(a), b = compile(b), ctx => {
   return unsafeName(key) ? undefined : obj[key];
 }));
 operator('?.()', (a, b) => {
-  const args = !b ? () => [] :
-    b[0] === ',' ? (b = b.slice(1).map(compile), ctx => b.map(arg => arg(ctx))) :
-    (b = compile(b), ctx => [b(ctx)]);
+  const args = elems(b);
 
   // Preserve whether the member access itself is optional.
   if (a[0] === '.' || a[0] === '?.') {

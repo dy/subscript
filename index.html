@@ -771,7 +771,7 @@ function buildWorkerSrc() {
     loop: ['BREAK', 'CONTINUE'],            // control flow symbols
     arrow: ['RETURN'],                       // return symbol (in eval/op/arrow.js)
     'var': ['destructure'],                  // destructuring
-    access: ['unsafe', 'toKey', 'unsafeName', 'isLval', 'prop'],
+    access: ['unsafe', 'toKey', 'unsafeName', 'isLval', 'prop', 'elems'],
     accessor: ['ACC'],
     unit: ['unit']                           // wrapped unit() that registers parse + eval (overrides parse-side)
   }
@@ -786,8 +786,8 @@ function buildWorkerSrc() {
     arrow: ['function', 'loop', 'try'],
     // var exports destructure - used by loop
     'var': ['loop', 'group'],
-    // access exports prop, unsafe, isLval - used by group
-    access: ['group'],
+    // access exports prop, unsafe, isLval - used by group; elems, toKey, unsafeName - by unary (new), optional, spread
+    access: ['group', 'unary', 'optional', 'spread'],
     // accessor exports ACC - used by collection
     accessor: ['collection']
   }
@@ -1253,7 +1253,7 @@ const DEPENDENCIES = {
   loop: ['group', 'function', 'try', 'switch'],
   arrow: ['function', 'loop', 'try'],
   'var': ['loop', 'group'],
-  access: ['group'],
+  access: ['group', 'unary', 'optional', 'spread'],
   accessor: ['collection']
 }
 

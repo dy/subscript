@@ -9,13 +9,19 @@ export const unsafe = key => unsafeName(toKey(key));
 compile.id = node => node === undefined || unsafe(node) ? () => undefined : ctx => ctx?.[node];
 
 const err = msg => { throw Error(msg) };
+
+// Elements of an array literal or of a call's arguments: a value is one, `...x` is every one x iterates
+export const elems = (a, rest) => (
+  a = !a ? [] : a[0] === ',' ? a.slice(1) : [a],
+  rest = a.map(a => a?.[0] === '...'),
+  a = a.map((a, i) => a == null ? () => undefined : compile(rest[i] ? a[1] : a)),
+  rest.includes(true) ? ctx => a.flatMap((a, i) => rest[i] ? [...a(ctx)] : [a(ctx)]) :
+  a.length === 1 ? (a = a[0], ctx => [a(ctx)]) : ctx => a.map(a => a(ctx))
+);
+
 operator('[]', (a, b) => {
   // Array literal: [1,2,3] - b is strictly undefined (AST length 2)
-  if (b === undefined) {
-    a = !a ? [] : a[0] === ',' ? a.slice(1) : [a];
-    a = a.map(a => a == null ? (() => undefined) : a[0] === '...' ? (a = compile(a[1]), ctx => a(ctx)) : (a = compile(a), ctx => [a(ctx)]));
-    return ctx => a.flatMap(a => a(ctx));
-  }
+  if (b === undefined) return elems(a);
   // Member access: a[b]
   if (b == null) err('Missing index');
   a = compile(a); b = compile(b);
@@ -28,9 +34,7 @@ operator('()', (a, b) => {
   // Validate: no sparse arguments in calls
   const hasSparse = n => n?.[0] === ',' && n.slice(1).some(a => a == null || hasSparse(a));
   if (hasSparse(b)) err('Empty argument');
-  const args = !b ? () => [] :
-    b[0] === ',' ? (b = b.slice(1).map(compile), ctx => b.map(arg => arg(ctx))) :
-    (b = compile(b), ctx => [b(ctx)]);
+  const args = elems(b);
   // Inline call handling for x(), a.b(), a[b](), (x)()
   const guard = callGuard(a);
   return guard < 0 ? () => undefined : call(a, guard ?

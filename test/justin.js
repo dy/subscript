@@ -173,6 +173,27 @@ test('justin: spread', () => {
   is(justin('[...a]')({ a: [1, 2] }), [1, 2])
 })
 
+// each spread form valued beside the host engine: in an array, in call arguments, in an object; what throws, throws alike
+test('justin: spread as JS spreads', () => {
+  const env = () => ({
+    n: null, u: undefined, s: 'hi', a: [1, [2]], set: new Set([1, 2]), map: new Map([[1, 2]]), Math,
+    f: (...x) => x, o: { f: (...x) => x, k: 1 }, D: class { constructor(...x) { this.x = x } }
+  })
+  const value = fn => { try { return JSON.stringify(fn()) } catch (e) { return e.constructor.name } }
+  const bad = []
+  for (const src of [
+    '[...a]', '[...s]', '[...set]', '[...map]', '[0, ...a, ...set, 3]', '[1, , ...a]', '[...n]', '[...u]',
+    'f(...a)', 'f(0, ...a, ...set, 3)', 'f(...s)', 'f(...n)', 'o.f(...a)', 'o["f"](...set)', 'o?.f(...a)', 'f?.(...a)',
+    'Math.max(...set)', 'new D(...a).x', 'new D(0, ...set).x',
+    '{...n}', '{...u}', '{...s}', '{...a}', '{...o, s}'
+  ]) {
+    const js = value(() => new Function(...Object.keys(env()), `return (${src})`)(...Object.values(env())))
+    const own = value(() => justin(src)(env()))
+    if (own !== js) bad.push(`${src}: ${own}, JS ${js}`)
+  }
+  is(bad, [])
+})
+
 test('justin: arrow functions', () => {
   is(parse('x => x'), ['=>', 'x', 'x'])
   is(parse('(a, b) => a + b'), ['=>', ['()', [',', 'a', 'b']], ['+', 'a', 'b']])
