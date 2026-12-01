@@ -1,6 +1,6 @@
 {
   "name": "subscript",
-  "version": "10.8.6",
+  "version": "10.8.7",
   "description": "Modular expression parser & evaluator",
   "main": "subscript.js",
   "module": "subscript.js",
