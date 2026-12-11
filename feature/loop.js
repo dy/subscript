@@ -7,7 +7,9 @@ const STATEMENT = 5, CBRACE = 125, SEMI = 59, COMP = 90;
 // `of` relates a for head's target to its source; elsewhere it is a name, as `case` is
 // outside a switch, so `a⏎of[0] = 1` is two statements.
 let inHead = 0;
-token('of', COMP, (a, b) => inHead && a && (b = expr(COMP)) && ['of', a, b]);
+// Its source is an assignment expression, so everything looser than the keyword and tighter
+// than a comma is the source's own: `for (x of a > b ? c : d)` iterates the conditional.
+token('of', COMP, (a, b) => inHead && a && (b = expr(prec[','])) && ['of', a, b]);
 
 keyword('while', STATEMENT + 1, () => (parse.space(), ['while', parens(), body()]));
 // A body's `;` stands before its `while` (`do x++; while (c)`), and the test's `)` ends

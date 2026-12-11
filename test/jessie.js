@@ -512,6 +512,10 @@ test('jessie: for-in/of head re-association', () => {
   // decl capture: the declaration stays on the iteration variable
   is(parse('for (let x of a = xs) y'), ['for', ['of', ['let', 'x'], ['=', 'a', 'xs']], 'y'])
   is(parse('for (const x in a = xs) y'), ['for', ['in', ['const', 'x'], ['=', 'a', 'xs']], 'y'])
+  // `of` takes an assignment expression whole: a comparison and a conditional after it are the source's
+  is(parse('for (const g of n > 2 ? a : b) y'), ['for', ['of', ['const', 'g'], ['?', ['>', 'n', [, 2]], 'a', 'b']], 'y'])
+  is(parse('for (x of a || b) y'), ['for', ['of', 'x', ['||', 'a', 'b']], 'y'])
+  is(parse('for (x of a < b) y'), ['for', ['of', 'x', ['<', 'a', 'b']], 'y'])
   // a comma in a decl head parses as extra declarators — they are really
   // comma-continuations of the source (`for (let x in null, {k: 0})`,
   // test262 for-in/head-decl-expr)
