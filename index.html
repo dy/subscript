@@ -901,6 +901,9 @@ function rebuildWorker() {
     evalId++
     workerReady = false
     clearTimeout(timer)
+    // (the tree shown was the last dialect's: none until this one compiles)
+    astEl.textContent = ''
+    currentAST = null
 
     if (currentWorker) {
       currentWorker.onmessage = null
@@ -921,6 +924,8 @@ function rebuildWorker() {
         workerReady = true
         worker.onmessage = handleWorkerMsg
         resolve()
+        // (a run asked for while the worker was being built runs now, on what the editor holds)
+        if (runPending) { runPending = false; queueMicrotask(run) }
       }
     }
     newWorker.onerror = e => {
@@ -1104,12 +1109,14 @@ function compile() {
 }
 
 // Run (execute with context)
+let runPending = false
 function run() {
   resultEl.textContent = ''
   resultEl.classList.remove('err')
 
   const code = inputEl.value.trim()
-  if (!code || !worker || !workerReady) return
+  if (!code) return
+  if (!worker || !workerReady) { runPending = true; return }
 
   let ctx = {}
   try { ctx = JSON.parse(contextEl.value || '{}') }
@@ -1200,9 +1207,11 @@ FEATURES.forEach(cat => {
       const enabled = e.target.checked
       enabled ? selected.add(id) : selected.delete(id)
       updatePresetSelect()
+      // (the example is set at the change, ahead of the worker: nothing writes the editor after
+      // the wait, so what is typed meanwhile stays, and is what compiles)
+      updateExample()
       await rebuildWorker()
       updateBundleSizeHint()
-      updateExample()
       compile()
     })
     featuresEl.appendChild(el)
@@ -1217,9 +1226,9 @@ presetSelect.addEventListener('change', async () => {
   programmaticChange = true
   document.querySelectorAll('.feat input').forEach(cb => cb.checked = selected.has(cb.dataset.id))
   programmaticChange = false
+  updateExample()
   await rebuildWorker()
   updateBundleSizeHint()
-  updateExample()
   compile()
 })
 
