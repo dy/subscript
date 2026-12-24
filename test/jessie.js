@@ -509,6 +509,12 @@ test('jessie: for-in/of head re-association', () => {
   // multi-level spine: the descent crosses every looser op, not just the top one
   is(parse('for (k in a = b, c) y'), ['for', ['in', 'k', [',', ['=', 'a', 'b'], 'c']], 'y'])
   is(parse('for (k in o == q) y'), ['for', ['in', 'k', ['==', 'o', 'q']], 'y'])
+  // an operator as tight as `in` after the source is the source's: the head's keyword is the leftmost
+  is(parse('for (k in a > b) y'), ['for', ['in', 'k', ['>', 'a', 'b']], 'y'])
+  is(parse('for (k in a in b) y'), ['for', ['in', 'k', ['in', 'a', 'b']], 'y'])
+  is(parse('for (const k in a > b ? c : d) y'), ['for', ['in', ['const', 'k'], ['?', ['>', 'a', 'b'], 'c', 'd']], 'y'])
+  is(parse('for (k in a instanceof B, c) y'), ['for', ['in', 'k', [',', ['instanceof', 'a', 'B'], 'c']], 'y'])
+  is(parse('for (; k in a > b;) y'), ['for', [';', null, ['>', ['in', 'k', 'a'], 'b'], null], 'y'])
   // decl capture: the declaration stays on the iteration variable
   is(parse('for (let x of a = xs) y'), ['for', ['of', ['let', 'x'], ['=', 'a', 'xs']], 'y'])
   is(parse('for (const x in a = xs) y'), ['for', ['in', ['const', 'x'], ['=', 'a', 'xs']], 'y'])
@@ -801,6 +807,14 @@ test('jessie: ASI after arrow block body before next let', () => {
       ['let', ['=', 'a', ['[]', [',', [, 1], [, 2]]]]]
     ]
   )
+})
+
+test('jessie: a case tests an expression, its commas included', () => {
+  is(parse('switch (x) { case a, b: y; break; case 1: z }'),
+    ['switch', 'x', ['case', [',', 'a', 'b'], [';', 'y', ['break']]], ['case', [, 1], 'z']])
+  is(parse('switch (x) { case a ? b : c, d, e: y }'),
+    ['switch', 'x', ['case', [',', ['?', 'a', 'b', 'c'], 'd', 'e'], 'y']])
+  throws(() => parse('switch (x) { case a,: y }'))
 })
 
 test('jessie: ASI stops before switch case boundary', () => {

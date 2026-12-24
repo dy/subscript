@@ -2,7 +2,7 @@
 // AST: ['switch', val, ['case', test, body], ['default', body], ...]
 import { parse, expr, skip, keyword, parens, idx, err, seek, lookup, word } from '../parse.js';
 
-const STATEMENT = 5, ASSIGN = 20, COLON = 58, SEMI = 59, CBRACE = 125;
+const STATEMENT = 5, ASSIGN = 20, COMMA = 44, COLON = 58, SEMI = 59, CBRACE = 125;
 
 // Flag to track if we're inside switch body (case/default parsing)
 let inSwitch = 0;
@@ -29,6 +29,13 @@ const caseBody = (c) => {
   return stmts.length > 1 ? [';', ...stmts] : stmts[0] || null;
 };
 
+// caseTest() - an expression, commas and all, that stops short of the case's `:`
+const caseTest = (a = expr(ASSIGN - .5)) => {
+  if (parse.space() !== COMMA) return a;
+  for (a = [',', a]; parse.space() === COMMA;) skip(), a.push(expr(ASSIGN - .5) || err());
+  return a;
+};
+
 // switchBody() - parse case/default statements
 const switchBody = () => {
   parse.space() === 123 || err('Expected {'); skip();
@@ -39,7 +46,7 @@ const switchBody = () => {
       if (word('case')) {
         seek(idx + 4); parse.space();
         parse.semi = false;
-        const test = expr(ASSIGN - .5);
+        const test = caseTest();
         parse.space() === COLON && skip();
         cases.push(['case', test, caseBody()]);
       } else if (word('default')) {

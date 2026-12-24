@@ -21,11 +21,12 @@ keyword('do', STATEMENT + 1, b => (
 // A for-in/of head is not a plain expression: the grammar makes everything right of
 // the keyword the iteration source, while expression precedence binds relational
 // `in`/`of` tighter than assignment/sequence/ternary/logical — `for (k in o = x)`
-// would parse as `(k in o) = x`, stranding the wrappers around the whole head.
-// Splice them back: descend the leftmost spine through looser-than-`in` ops to the
-// in/of node and swap it for its own right operand.
+// would parse as `(k in o) = x`, stranding the wrappers around the whole head,
+// and an operator as tight as `in` takes it as its left side: `(k in a) > b`.
+// Splice them back: the head's own keyword is the leftmost one on the spine of ops
+// no tighter than `in`; swap that node for its own right operand.
 const DECL = { let: 1, const: 1, var: 1 };
-const head = (h, spine = h, parent) => {
+const head = (h, spine = h, parent, at, over) => {
   // decl: `for (let k in o)` / `for (let k in o = x)` land as [let [in k o]] /
   // [let [= [in k o] x]] — re-associate the declarator, keep the declaration
   // on the iteration variable. A comma in the source (`let x in null, {k: 0}`)
@@ -34,9 +35,9 @@ const head = (h, spine = h, parent) => {
   if (DECL[h?.[0]] && Array.isArray(h[1]))
     return (spine = head(h[1]))?.[0] === 'in' || spine?.[0] === 'of'
       ? [spine[0], [h[0], spine[1]], h.length > 2 ? [',', spine[2], ...h.slice(2)] : spine[2]] : h;
-  while (Array.isArray(spine) && prec[spine[0]] < prec.in && !DECL[spine[0]]) parent = spine, spine = spine[1];
-  return parent && Array.isArray(spine) && (spine[0] === 'in' || spine[0] === 'of')
-    ? (parent[1] = spine[2], [spine[0], spine[1], h]) : h;
+  for (; Array.isArray(spine) && prec[spine[0]] <= prec.in && !DECL[spine[0]]; parent = spine, spine = spine[1])
+    if (spine[0] === 'in' || spine[0] === 'of') at = spine, over = parent;
+  return over ? (over[1] = at[2], [at[0], at[1], h]) : h;
 };
 
 const forHead = () => { inHead++; try { return head(parens()); } finally { inHead--; } };
