@@ -61,7 +61,7 @@ const decodeEscape = () => {
 const scanString = (q, template = false) => {
   let start = idx, parts, c;
   while ((c = cur.charCodeAt(idx)) - q) {
-    if (template && (c === 0 || c === 36 && cur.charCodeAt(idx + 1) === LBRACE)) break;
+    if (template && c === 36 && cur.charCodeAt(idx + 1) === LBRACE) break;
     if (c !== BSLASH) { skip(); continue; }
     if (!parts) parts = [];
     parts.push(cur.slice(start, idx));

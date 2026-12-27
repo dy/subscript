@@ -27,6 +27,12 @@ test('template: escapes', t => {
   is(run('`\\${x}`'), '${x}')
 })
 
+test('template: a NUL is a character of the text', t => {
+  is(parse('`a\0b`'), [, 'a\0b'])
+  is(parse('`\0${x}\0`'), ['`', [, '\0'], 'x', [, '\0']])
+  throws(() => parse('`a\0'), /Unterminated template/)
+})
+
 test('template: empty', t => {
   is(parse('``'), [, ''])
   is(run('``'), '')
