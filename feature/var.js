@@ -10,19 +10,21 @@
  *   ({let})           → ['()', ['{}', 'let']]               (let as identifier)
  *   var x             → ['var', 'x']
  */
-import { expr, keyword, seek, idx, next, parse, cur } from '../parse.js';
+import { expr, keyword, seek, idx, next, parse, cur, word } from '../parse.js';
 
-const STATEMENT = 5, SEQ = 10;
+const STATEMENT = 5, SEQ = 10, COMP = 90;
 
-// expr(SEQ-1) consumes `=` and the comma chain, so we get the whole declarator
-// list. If nothing parses, the keyword falls back to identifier
-// (`{let}`, `(let)`, bare `let`, etc.). For `for (let in/of obj)`, expr reads
-// `in`/`of` as a bare identifier — backtrack so the binary op picks `let` up.
-// A for-in/of head keeps its in/of inside the declarator ([let [in x o]]);
-// loop.js re-associates it to the documented shape.
+// The binding is read first: an `in`/`of` after it is a for head's own, left for the
+// head to read (loop.js). Otherwise expr(SEQ-1) reads on from the binding through `=`
+// and the comma chain, so we get the whole declarator list. If nothing parses, the
+// keyword falls back to identifier (`{let}`, `(let)`, bare `let`, etc.). For
+// `for (let in/of obj)`, expr reads `in`/`of` as a bare identifier — backtrack so the
+// binary op picks `let` up.
 const decl = kw => {
   const from = idx;
-  const node = expr(SEQ - 1);
+  let node = expr(COMP);
+  if (node && (word('in') || word('of'))) return [kw, node];
+  node = expr(SEQ - 1, 0, node);
   if (node == null) return kw;
   if (kw === 'let' && (node === 'in' || node === 'of')) return seek(from), kw;
   if (node[0] === ',') return [kw, ...node.slice(1)];

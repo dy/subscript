@@ -1,6 +1,7 @@
 // Comprehensive jessie feature tests
 import test, { is, throws } from 'tst'
 import { parse, compile } from '../subscript.js'
+import { prec } from '../parse.js'
 import '../jessie.js'
 
 const run = (code, ctx = {}) => compile(parse(code))(ctx)
@@ -515,6 +516,17 @@ test('jessie: for-in/of head re-association', () => {
   is(parse('for (const k in a > b ? c : d) y'), ['for', ['in', ['const', 'k'], ['?', ['>', 'a', 'b'], 'c', 'd']], 'y'])
   is(parse('for (k in a instanceof B, c) y'), ['for', ['in', 'k', [',', ['instanceof', 'a', 'B'], 'c']], 'y'])
   is(parse('for (; k in a > b;) y'), ['for', [';', null, ['>', ['in', 'k', 'a'], 'b'], null], 'y'])
+  // the head's own keyword is the one read in the head itself: not in a group, a function, a declarator
+  is(parse('for (k[a in b] in c > d) y'), ['for', ['in', ['[]', 'k', ['in', 'a', 'b']], ['>', 'c', 'd']], 'y'])
+  is(parse('for (i = (a in b > c);;) y'), ['for', [';', ['=', 'i', ['()', ['>', ['in', 'a', 'b'], 'c']]], null, null], 'y'])
+  is(parse('for (k in x => { for (q in a > b) z }) y')[1][2][2], ['{}', ['for', ['in', 'q', ['>', 'a', 'b']], 'z']])
+  is(parse('for (const {k = a in b} of c) y'), ['for', ['of', ['const', ['{}', ['=', 'k', ['in', 'a', 'b']]]], 'c'], 'y'])
+  is(parse('for (let i;\n k in a;\n) y'), ['for', [';', ['let', 'i'], ['in', 'k', 'a']], 'y'])
+  // `of` and `let` as names in a head
+  is(parse('for (let of of xs) y'), ['for', ['of', ['let', 'of'], 'xs'], 'y'])
+  is(parse('for (let of = 1;;) y'), ['for', [';', ['let', ['=', 'of', [, 1]]], null, null], 'y'])
+  // the registry keeps membership's own precedence, which ASI tells statements by
+  is(prec.in, prec['<'])
   // decl capture: the declaration stays on the iteration variable
   is(parse('for (let x of a = xs) y'), ['for', ['of', ['let', 'x'], ['=', 'a', 'xs']], 'y'])
   is(parse('for (const x in a = xs) y'), ['for', ['in', ['const', 'x'], ['=', 'a', 'xs']], 'y'])

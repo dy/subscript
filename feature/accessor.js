@@ -66,7 +66,7 @@ token('set', TOKEN, speculate(accessor('set')));
 // so it fires inside `static`'s operand; prefix `*` is never valid JS outside
 // member position, so the wide precedence can't misparse.
 // token() re-registration would clobber prec['*'] (multiplication) in the
-// introspection registry (loop.js reads it) — save/restore.
+// introspection registry (asi.js reads it) — save/restore.
 // A param list is method-shaped when every item could bind: identifier,
 // default, rest, or destructuring pattern — `(1)`, `(a+b)` are expressions.
 const paramish = n => n == null || typeof n === 'string' ||
