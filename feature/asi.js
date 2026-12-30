@@ -4,7 +4,7 @@
 // `}` as implicit terminator) lives here.
 import { parse, prec, cur, idx, seek } from '../parse.js';
 
-const SPACE = 32, LF = 10, SEMI = 59, BLOCK_END = 125, BRACKET = 91, PAREN = 40;
+const SPACE = 32, LF = 10, SEMI = 59, BLOCK_END = 125, BRACKET = 91, PAREN = 40, PLUS = 43, MINUS = 45;
 // prec.asi customizable before importing (default: prec[';']).
 const lvl = prec.asi ?? prec[';'];
 
@@ -71,7 +71,7 @@ parse.enter = () => parse.newline = parse.semi = false;
 parse.exit = (p, end) => { if (end === BLOCK_END) parse.newline = true, parse.semi = false; };
 
 // Wrap iteration step: bail at high prec when `;\n` consumed; fire ASI before
-// `[`/`(` that begin a new statement; fire ASI when no operator continues
+// `[`/`(`/`++`/`--` that begin a new statement; fire ASI when no operator continues
 // across a newline.
 parse.step = (a, p, cc, expr) => {
   if (parse.semi && p >= lvl) return false;
@@ -81,8 +81,10 @@ parse.step = (a, p, cc, expr) => {
     // after a statement or a member it starts one. `(` continues an expression as a call;
     // it only starts a new statement after a statement node, or — at
     // sub-expression precedence — acts as a boundary on a new line (`let a\n(x)`).
-    const brk = (cc === BRACKET || cc === PAREN) && lineBreak();
-    if (parse.semi ||
+    // `++`/`--` on a new line belongs to what follows it, never to `a`.
+    const inc = (cc === PLUS || cc === MINUS) && cur.charCodeAt(idx + 1) === cc;
+    const brk = (cc === BRACKET || cc === PAREN || inc) && lineBreak();
+    if (parse.semi || (inc && brk) ||
       (cc === BRACKET && (brk || isStmt(a) || isMember(a))) ||
       (cc === PAREN && (isStmt(a) || (brk && p >= lvl))))
       return asi(a, p, expr) ?? null;
