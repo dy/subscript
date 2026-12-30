@@ -118,6 +118,9 @@ test('justin: optional chaining', () => {
   is(justin('a?.(1,2)')({ a: (v, w) => v + w }), 3)
   is(justin('a?.()')({ a: v => 1 }), 1)
   is(justin('a?.(1)')({}), undefined)
+  is(parse('a?.5:1'), ['?', 'a', [, .5], [, 1]])
+  is(justin('a?.5+1:.7')({ a: 1 }), 1.5)
+  is(justin('a?.5+1:.7')({ a: 0 }), .7)
   is(justin('a?.b?.(arg)?.[c] ?. d')({ a: { b: d => [, , { d }] }, arg: 1, c: 2 }), 1)
 })
 
