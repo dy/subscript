@@ -65,6 +65,18 @@ test.skip('async/class: compile await assignment (BROKEN)', async () => {
 test('async/class: yield', () => {
   is(parse('yield x'), ['yield', 'x']);
   is(parse('yield* g'), ['yield*', 'g']);
+  // the operand is an AssignmentExpression (ECMA-262 YieldExpression)
+  is(parse('yield a ? b : c'), ['yield', ['?', 'a', 'b', 'c']]);
+  is(parse('yield* a ? b : c'), ['yield*', ['?', 'a', 'b', 'c']]);
+  is(parse('x = yield a ? yield b : yield c'), ['=', 'x', ['yield', ['?', 'a', ['yield', 'b'], ['yield', 'c']]]]);
+  is(parse('yield a = b'), ['yield', ['=', 'a', 'b']]);
+  is(parse('yield a += b'), ['yield', ['+=', 'a', 'b']]);
+  is(parse('yield x => x'), ['yield', ['=>', 'x', 'x']]);
+  is(parse('yield a, b'), [',', ['yield', 'a'], 'b']);
+  is(parse('f(yield a ? b : c, d)'), ['()', 'f', [',', ['yield', ['?', 'a', 'b', 'c']], 'd']]);
+  is(parse('{ a: yield b ? c : d, e }'), ['{}', [',', [':', 'a', ['yield', ['?', 'b', 'c', 'd']]], 'e']]);
+  is(parse('a ? yield b : yield c'), ['?', 'a', ['yield', 'b'], ['yield', 'c']]);
+  is(parse('(yield a) ? b : c'), ['?', ['()', ['yield', 'a']], 'b', 'c']);
 });
 
 test('async/class: generator function', () => {
