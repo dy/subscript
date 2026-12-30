@@ -4,6 +4,7 @@ import test, { is } from 'tst'
 import '../jessie.js'
 import { parse } from '../parse.js'
 import { codegen } from '../util/stringify.js'
+import fs from 'fs'
 
 const gen = s => codegen(parse(s))
 
@@ -154,4 +155,30 @@ test('stringify: regex', () => {
   is(gen('/abc/'), '/abc/')
   is(gen('/abc/gi'), '/abc/gi')
   is(gen('/a\\/b/'), '/a\\/b/')
+})
+
+// what is printed reads as the same program: parentheses it adds and empty statements it leaves out aside
+test('stringify: printed source parses to the same tree', () => {
+  const plain = n => {
+    if (!Array.isArray(n) || n[0] == null) return n
+    if (n[0] === '()' && n.length === 2) return plain(n[1])
+    n = n.map(plain)
+    if (n[0] === ';') n = n.filter(x => x != null)
+    return n[0] !== ';' || n.length > 2 ? n : n[1] ?? null
+  }
+  const same = src => JSON.stringify(plain(parse(src))) === JSON.stringify(plain(parse(gen(src))))
+  is([
+    'class A extends B { constructor(k) { super(k); this.k = k } get(a) { return a } }',
+    'class A { static x = 1; get v() { return 1 } set v(a) { b } static { c } *g() { yield 1 } async m() { d } #p = 2; y; ["z"] = 3; static async *q() { e } }',
+    '({ get x() { return 1 }, set x(v) { y }, f() { z }, async g() { a }, *h() { b }, [k]: 1, "a-b": 2, "c d"() { e }, c, ...d })',
+    'outer: for (;;) { break outer; continue outer; break; continue }',
+    'try { a } catch { b }', 'try { a } catch ({ m }) { b } finally { c }', 'try {} catch (e) {}',
+    'switch (x) { case 1: a; b; break; case 2: default: c }', 'function* g(a, b = 1) { yield a; yield* b }', 'async function* f() { yield }',
+    'for await (x of y) { z }', 'with (a) b', 'debugger', 'import.meta.url', 'new.target', 'using x = y', 'export default function f() { a }',
+    '- -a', '+ +a', 'a - -b', '[a, , b]', '[a, , ]', 'let [a, , ...b] = c'
+  ].filter(src => !same(src)), [])
+
+  const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(d => d.isDirectory() ? walk(dir + '/' + d.name) : d.name.endsWith('.js') ? [dir + '/' + d.name] : [])
+  const files = ['parse.js', 'subscript.js', 'justin.js', 'jessie.js', ...walk('feature'), ...walk('eval'), ...walk('util')]
+  is(files.filter(f => !same(fs.readFileSync(f, 'utf8'))), [], 'every source file of this package')
 })

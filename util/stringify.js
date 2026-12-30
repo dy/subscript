@@ -37,14 +37,21 @@ export const codegen = node => {
     // Empty brackets
     if (args[0] === undefined || args[0] === null) return prefix + op;
     // Comma sequence: [',', a, b, c] → a, b, c  (null → empty for sparse arrays)
+    // A hole at the end takes a comma of its own: `[a, ,]`
     const inner = args[0]?.[0] === ','
-      ? args[0].slice(1).map(a => a === null ? '' : codegen(a)).join(', ')
+      ? args[0].slice(1).map(a => a === null ? '' : codegen(a)).join(', ') + (args[0].at(-1) === null ? ',' : '')
       : codegen(args[0]);
     return prefix + op[0] + inner + op[1];
   }
 
-  // Unary: [op, a]
-  if (args.length === 1) return op + codegen(args[0]);
+  // A word alone: debugger, import.meta
+  if (!args.length) return op;
+
+  // Unary: [op, a]. `- -a` is no `--a`
+  if (args.length === 1) {
+    const a = codegen(args[0]);
+    return op + (a[0] === op.at(-1) ? ' ' : '') + a;
+  }
 
   // N-ary/sequence: comma, semicolon
   if (op === ',' || op === ';') return args.filter(Boolean).map(codegen).join(op === ';' ? '; ' : ', ');
@@ -75,11 +82,13 @@ const varGen = kw => (...args) => kw + ' ' + args.map(codegen).join(', ');
 generator('let', varGen('let'));
 generator('const', varGen('const'));
 generator('var', varGen('var'));
+generator('using', varGen('using'));
 
 // Control flow
 const wrap = s => '{ ' + (s ? codegen(s) : '') + ' }';
 generator('if', (cond, then, els) => 'if (' + codegen(cond) + ') ' + wrap(then) + (els ? ' else ' + wrap(els) : ''));
 generator('while', (cond, body) => 'while (' + codegen(cond) + ') ' + wrap(body));
+generator('with', (obj, body) => 'with (' + codegen(obj) + ') ' + wrap(body));
 generator('do', (body, cond) => 'do ' + wrap(body) + ' while (' + codegen(cond) + ')');
 generator('for', (head, body) => {
   if (head?.[0] === ';') {
@@ -90,30 +99,24 @@ generator('for', (head, body) => {
 });
 
 generator('return', a => a === undefined ? 'return' : 'return ' + codegen(a));
-generator('break', () => 'break');
-generator('continue', () => 'continue');
+generator('break', label => 'break' + (label ? ' ' + label : ''));
+generator('continue', label => 'continue' + (label ? ' ' + label : ''));
 generator('throw', a => 'throw ' + codegen(a));
 
 // Try/Catch - semi-faithful: ['try', body, ['catch', param, handler]?, ['finally', cleanup]?]
 generator('try', (body, ...clauses) => {
-  let result = 'try { ' + codegen(body) + ' }';
-  for (const clause of clauses) {
-    if (clause?.[0] === 'catch') {
-      result += ' catch (' + codegen(clause[1]) + ') { ' + codegen(clause[2]) + ' }';
-    } else if (clause?.[0] === 'finally') {
-      result += ' finally { ' + codegen(clause[1]) + ' }';
-    }
-  }
+  let result = 'try ' + wrap(body);
+  for (const clause of clauses) if (clause) result += ' ' + codegen(clause);
   return result;
 });
-generator('catch', (param, body) => 'catch (' + codegen(param) + ') { ' + codegen(body) + ' }');
-generator('finally', body => 'finally { ' + codegen(body) + ' }');
+generator('catch', (param, body) => 'catch ' + (param == null ? '' : '(' + codegen(param) + ') ') + wrap(body));
+generator('finally', body => 'finally ' + wrap(body));
 
 // Functions
-generator('function', (name, params, body) => {
-  const args = !params ? '' : params[0] === ',' ? params.slice(1).map(codegen).join(', ') : codegen(params);
-  return 'function' + (name ? ' ' + name : '') + '(' + args + ') ' + wrap(body);
-});
+const signature = (params, body) =>
+  '(' + (!params ? '' : params[0] === ',' ? params.slice(1).map(codegen).join(', ') : codegen(params)) + ') ' + wrap(body);
+generator('function', (name, params, body) => 'function' + (name ? ' ' + name : '') + signature(params, body));
+generator('function*', (name, params, body) => 'function*' + (name ? ' ' + name : '') + signature(params, body));
 
 generator('=>', (params, body) => {
   if (params?.[0] === '()') params = params[1];
@@ -129,13 +132,16 @@ generator('class', (name, base, body) =>
 // Async/Await/Yield
 generator('async', fn => 'async ' + codegen(fn));
 generator('await', a => 'await ' + codegen(a));
-generator('yield', a => a !== undefined ? 'yield ' + codegen(a) : 'yield');
+generator('yield', a => a != null ? 'yield ' + codegen(a) : 'yield');
 generator('yield*', a => 'yield* ' + codegen(a));
 
 // Switch
-generator('switch', (expr, body) => 'switch (' + codegen(expr) + ') ' + codegen(body));
-generator('case', (test, body) => 'case ' + codegen(test) + ':' + (body ? ' ' + codegen(body) : ''));
-generator('default:', body => 'default:' + (body ? ' ' + codegen(body) : ''));
+// `default` is a word of `export default` too
+generator('switch', (value, ...cases) => 'switch (' + codegen(value) + ') { ' + cases.map(([op, ...rest]) => {
+  const body = rest.pop();
+  return (op === 'case' ? 'case ' + codegen(rest[0]) : op) + ':' + (body ? ' ' + codegen(body) : '');
+}).join('; ') + ' }');
+generator('default', body => 'default' + (body?.[0] ? ' ' + codegen(body) : ''));
 
 // Keywords
 generator('typeof', a => '(typeof ' + codegen(a) + ')');
@@ -149,8 +155,11 @@ generator('?.', (a, b) => codegen(a) + '?.' + b);
 generator('?.[]', (a, b) => codegen(a) + '?.[' + codegen(b) + ']');
 generator('?.()', (a, b) => codegen(a) + '?.(' + (!b ? '' : b[0] === ',' ? b.slice(1).map(codegen).join(', ') : codegen(b)) + ')');
 
-// Object literal
-generator(':', (k, v) => (typeof k === 'string' ? k : '[' + codegen(k) + ']') + ': ' + codegen(v));
+// Members of a literal or a class: k: v, k() {}, *k() {}, async k() {}. A key is a name, a literal or `[k]`
+const methodOf = (k, v) =>
+  v?.[0] === 'async' ? (v = methodOf(k, v[1])) && 'async ' + v :
+  (v?.[0] === 'function' || v?.[0] === 'function*') && !v[1] ? (v[0] === 'function*' ? '*' : '') + codegen(k) + signature(v[2], v[3]) : null;
+generator(':', (k, v) => methodOf(k, v) ?? codegen(k) + ': ' + codegen(v));
 
 // Template literals
 generator('`', (...parts) => '`' + parts.map(p => p?.[0] === undefined ? String(p[1]).replace(/`/g, '\\`').replace(/\$/g, '\\$') : '${' + codegen(p) + '}').join('') + '`');
@@ -160,8 +169,8 @@ generator('``', (tag, ...parts) => codegen(tag) + '`' + parts.map(p => p?.[0] ==
 generator('//', (a, b) => '/' + a + '/' + (b || ''));
 
 // Getter/Setter
-generator('get', (name, body) => 'get ' + name + '() { ' + (body ? codegen(body) : '') + ' }');
-generator('set', (name, param, body) => 'set ' + name + '(' + param + ') { ' + (body ? codegen(body) : '') + ' }');
+generator('get', (key, params, body) => 'get ' + codegen(key) + signature(params, body));
+generator('set', (key, param, body) => 'set ' + codegen(key) + signature(param, body));
 generator('static', a => 'static ' + codegen(a));
 
 // Non-JS operators (emit as helpers)
@@ -180,6 +189,5 @@ generator('for await', (head, body) => 'for await (' + codegen(head) + ') ' + wr
 generator('export', spec => 'export ' + codegen(spec));
 generator('import', spec => 'import ' + codegen(spec));
 generator('from', (what, path) => codegen(what) + ' from ' + codegen(path));
-generator('default', a => 'default ' + codegen(a));
 
 export default codegen;
