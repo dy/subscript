@@ -10,19 +10,6 @@ compile.id = node => node === undefined || unsafe(node) ? () => undefined : ctx 
 
 const err = msg => { throw Error(msg) };
 
-// Compile a link of an access chain: fn(object, ctx) reads from or calls the object.
-// In `a?.b.c` a nullish `a` skips the whole chain, not only `.b`: a link after `?.` has `raw`,
-// which returns SKIP then for the next link to pass on, so only the chain's end makes it undefined.
-export const SKIP = Symbol('skip');
-export const link = (obj, fn, optional, may = optional || obj.raw) => {
-  if (!may) return ctx => fn(obj(ctx), ctx);
-  const get = obj.raw || obj;
-  const raw = ctx => { const o = get(ctx); return o === SKIP || (optional && o == null) ? SKIP : fn(o, ctx); };
-  return Object.assign(ctx => { const v = raw(ctx); return v === SKIP ? undefined : v; }, { raw });
-};
-// (a?.b).c - a group ends the chain
-const group = fn => fn.raw ? ctx => fn(ctx) : fn;
-
 // Elements of an array literal or of a call's arguments: a value is one, `...x` is every one x iterates
 export const elems = (a, rest) => (
   a = !a ? [] : a[0] === ',' ? a.slice(1) : [a],
@@ -32,27 +19,28 @@ export const elems = (a, rest) => (
   a.length === 1 ? (a = a[0], ctx => [a(ctx)]) : ctx => a.map(a => a(ctx))
 );
 
+// Arguments of a call: elements, none of them empty
+const hasSparse = n => n?.[0] === ',' && n.slice(1).some(a => a == null || hasSparse(a));
+export const args = a => hasSparse(a) ? err('Empty argument') : elems(a);
+
 operator('[]', (a, b) => {
   // Array literal: [1,2,3] - b is strictly undefined (AST length 2)
   if (b === undefined) return elems(a);
   // Member access: a[b]
   if (b == null) err('Missing index');
   a = compile(a); b = compile(b);
-  return link(a, (o, ctx) => { const k = toKey(b(ctx)); return unsafeName(k) ? undefined : o[k]; });
+  return ctx => { const o = a(ctx), k = toKey(b(ctx)); return unsafeName(k) ? undefined : o[k]; };
 });
-operator('.', (a, b) => (a = compile(a), b = toKey(!b[0] ? b[1] : b), unsafeName(b) ? () => undefined : link(a, o => o[b])));
+operator('.', (a, b) => (a = compile(a), b = toKey(!b[0] ? b[1] : b), unsafeName(b) ? () => undefined : ctx => a(ctx)[b]));
 operator('()', (a, b) => {
   // Group: (expr) - no second argument means grouping, not call
-  if (b === undefined) return a == null ? err('Empty ()') : group(compile(a));
-  // Validate: no sparse arguments in calls
-  const hasSparse = n => n?.[0] === ',' && n.slice(1).some(a => a == null || hasSparse(a));
-  if (hasSparse(b)) err('Empty argument');
-  const args = elems(b);
+  if (b === undefined) return a == null ? err('Empty ()') : compile(a);
+  b = args(b);
   // Inline call handling for x(), a.b(), a[b](), (x)()
   const guard = callGuard(a);
   return guard < 0 ? () => undefined : call(a, guard ?
-    (obj, path, ctx) => (path = toKey(path), unsafeName(path) ? undefined : obj[path](...args(ctx))) :
-    (obj, path, ctx) => obj[path](...args(ctx)));
+    (obj, path, ctx) => (path = toKey(path), unsafeName(path) ? undefined : obj[path](...b(ctx))) :
+    (obj, path, ctx) => obj[path](...b(ctx)));
 });
 
 // Left-value check (valid assignment target)
@@ -65,16 +53,16 @@ export const isLval = n =>
     n[0] === '{}'
   ));
 
-// Simple call helper - handles x(), a.b(), a[b](), (x)()
+// Simple call helper (no optional chaining) - handles x(), a.b(), a[b](), (x)()
 const call = (a, fn, obj, path) => (
   a == null ? err('Empty ()') :
-  a[0] === '()' && a.length == 2 ? group(call(a[1], fn)) :
+  a[0] === '()' && a.length == 2 ? call(a[1], fn) :
   typeof a === 'string' ? ctx => fn(ctx, a, ctx) :
-  a[0] === '.' ? (obj = compile(a[1]), path = a[2], link(obj, (o, ctx) => fn(o, path, ctx))) :
-  a[0] === '?.' ? (obj = compile(a[1]), path = a[2], link(obj, (o, ctx) => fn(o, path, ctx), true)) :
-  a[0] === '[]' && a.length === 3 ? (obj = compile(a[1]), path = compile(a[2]), link(obj, (o, ctx) => fn(o, path(ctx), ctx))) :
-  a[0] === '?.[]' ? (obj = compile(a[1]), path = compile(a[2]), link(obj, (o, ctx) => fn(o, path(ctx), ctx), true)) :
-  link(compile(a), (f, ctx) => fn([f], 0, ctx))
+  a[0] === '.' ? (obj = compile(a[1]), path = a[2], ctx => fn(obj(ctx), path, ctx)) :
+  a[0] === '?.' ? (obj = compile(a[1]), path = a[2], ctx => { const o = obj(ctx); return o == null ? undefined : fn(o, path, ctx); }) :
+  a[0] === '[]' && a.length === 3 ? (obj = compile(a[1]), path = compile(a[2]), ctx => fn(obj(ctx), path(ctx), ctx)) :
+  a[0] === '?.[]' ? (obj = compile(a[1]), path = compile(a[2]), ctx => { const o = obj(ctx); return o == null ? undefined : fn(o, path(ctx), ctx); }) :
+  (a = compile(a), ctx => fn([a(ctx)], 0, ctx))
 );
 
 // Calls bypass member-read compilation to preserve `this`. Classify the key

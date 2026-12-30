@@ -137,6 +137,26 @@ test('justin: optional chaining skips the rest of the chain', () => {
   is([{ o: { p: 1 } }, {}].map(justin('o?.p')), [1, undefined], 'takes only a context')
 })
 
+// every chain of up to two links, and of one more after a group, valued beside the host engine: the result, `this`, and what was evaluated
+test('justin: chains as JS chains', () => {
+  const run = fn => {
+    const log = [], o = { id: 'o', v: null, m() { return this?.id }, s() { return this }, t: { id: 't', m() { return this?.id } } }
+    const env = { n: null, o, k: x => (log.push(x), x) }
+    let res
+    try { res = fn(env), res = typeof res === 'function' ? 'function' : res?.id ?? res } catch (e) { res = e.constructor.name }
+    return `${res} ${log}`
+  }
+  const links = ['.t', '.v', '.m()', '.s()', '[k("m")]', '[k("s")]()', '?.t', '?.v', '?.m()', '?.[k("t")]', '?.[k("m")](k(1))',
+    '?.(k(1))', '.m?.(k(1))', '?.s?.()', '["m"]?.()', '.gone?.(k(1))']
+  const after = heads => heads.flatMap(a => links.map(b => a + b))
+  const one = after(['n', 'o']), two = after(one), groups = two.map(a => `(${a})`)
+  const srcs = [...one, ...two, ...after(two), ...groups.flatMap(a => [a + '.t', a + '?.t.t', a + '?.()', a + '?.().t'])]
+  is(srcs.filter(src => run(justin(src)) !== run(new Function('env', `const { n, o, k } = env; return ${src}`))), [])
+
+  throws(() => justin('a?.b(1,,2)'), /Empty argument/)
+  throws(() => justin('a?.(1,,2)'), /Empty argument/)
+})
+
 test('justin: parse.space override reaches feature handlers', () => {
   const prevSpace = parse.space
 
