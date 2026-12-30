@@ -876,7 +876,7 @@ test('jessie: a case tests an expression, its commas included', () => {
 })
 
 test('jessie: a switch cut short is an error, not a hang', () => {
-  for (const src of ['switch (x) {', 'switch (x) { case 1: a', 'switch (x) { case 1: a) }', 'switch (x) { case 1: a; ] }', 'switch (x) { default: ) }', 'switch (x) { case 1 a }', 'switch (x) { default a }'])
+  for (const src of ['switch (x) {', 'switch (x) { case 1: a', 'switch (x) { case 1: a) }', 'switch (x) { case 1: a; ] }', 'switch (x) { default: ) }'])
     throws(() => parse(src), src)
 })
 

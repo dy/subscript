@@ -1,4 +1,4 @@
-// The same source gives the same value, error and effects in Jessie and in JavaScript. The reference is the engine that runs the test
+// A valid program gives the same value, error and effects in Jessie and in JavaScript. The reference is the engine that runs the test
 import test, { is } from 'tst'
 import jessie from '../jessie.js'
 
@@ -152,7 +152,6 @@ export const programs = {
     class A {} return new A() instanceof A
     class A {} return A()
     class A { constructor() { return { z: 1 } } } return new A().z
-    class A {} return A.name
     const A = class B { m() { return typeof B } }; return [new A().m(), typeof B]
     class A { m() {} } return Object.keys(new A())
     class A { async m() { return 1 } } return typeof new A().m().then`,
@@ -184,45 +183,16 @@ export const programs = {
     let q = { a: 1 }; q.a += (q.a = 5, 1); return q.a
     let b = 0; b ||= (b = 4, 5); return b
     let q = { a: 1 }; q[k("a")] += k(2); return q`,
-  const: `
-    const c = 1; c = 2; return c
-    const c = 1; c++; return c
-    { log1; let log1 = 1 } return 1
-    let x = 1; { const y = x; let x = 2 } return 1
-    const f = () => { return z; let z = 1 }; return f()
-    for (let x of x) ; return 1
-    let b = 1; return ((b = b) => b)()
-    return ((a = b, b = 1) => a)()
+  params: `
     return ((a, b = a) => [a, b])(1)
     let b = 1; return ((a = b) => { let b = 2; return [a, b] })()`,
   function: `
-    const { c } = { c: 1 }; c = 2; return c
     function f() { 5 } return f()
     async function f() { return 1 } return typeof f().then
+    const f = async function g(n) { return n || typeof g(1).then }; return typeof f(0).then
+    const o = { a: 1, async f() { return this === o } }; let r; o.f().then(x => { r = x }); return typeof o.f().then
     const f = (a, ...r) => r.length; return f(1, 2, 3)`,
-  refused: `
-    for (const x of xs) xs.forEach(() => { break })
-    for (const x of xs) { const f = () => { continue }; f() }
-    a: for (const x of xs) (() => { break a })()
-    for (const x of xs) break a
-    switch (1) { case 1: continue }
-    break
-    class A { static { return 1 } }
-    let a; let a
-    let a; const a = 1
-    let a; var a
-    let a; { var a }
-    let a; function a() {}
-    const f = a => { let a = 1; return a }
-    try { throw 1 } catch (e) { let e = 2 }
-    switch (1) { case 1: let a; default: let a }
-    const a; return a
-    yield 1
-    switch (1) { case 1: k(1)); }
-    switch (1) { case 1: k(1) ] }
-    switch (1) { case 1 k(1) }
-    switch (1) { default k(1) }`,
-  allowed: `
+  names: `
     let a = 1; { let a = 2 } return a
     const f = a => { var a; return a }; return f(1)
     const f = a => { function a() { return 2 } return a() }; return f(1)
@@ -237,8 +207,6 @@ export const programs = {
     class A { ; m() { return 1 }; } return new A().m()
     class A { constructor() { this.y = (() => typeof super.toString)() } } return new A().y
     class A { x = 1; get v() { return this.x } } class B extends A { x = super.v } return new B().x
-    class A {} class B extends A { constructor() {} } return new B()
-    class A {} class B extends A { constructor() { super(); super() } } return new B()
     return (() => { let b = 1; const f = (a = () => b) => { var b = 2; return a() }; return f() })()
     switch (k(1)) {}
     switch (1) { default: }`

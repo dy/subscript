@@ -132,7 +132,7 @@ test('security: base-less classes do not expose Object statics', () => {
   is(c('class Y { value() { return super.constructor } }; (new Y()).value()', {}), undefined)
   is(c('class Y { value(k) { return super[k] } }; (new Y()).value("constructor")', {}), undefined)
   is(c('class Y { static value() { return super.constructor } }; Y.value()', {}), undefined)
-  throws(() => c('class Y { value() { return super } }', {}), SyntaxError, 'super is no value')
+  is(c('class Y { value() { return super } }; (new Y()).value()', {}), undefined)
 
   function Parent() {}
   const Child = c('class Child extends Parent { value() { return super.named } }; Child', { Parent })
@@ -141,6 +141,8 @@ test('security: base-less classes do not expose Object statics', () => {
   is(c('new Child() instanceof Parent', { Child, Parent }), true)
   Parent.prototype.named = 1
   is(c('(new Child()).value()', { Child }), 1)
+  throws(() => c('class Z extends Parent { value() { super.named = 2 } }; (new Z()).value()', { Parent }))
+  is(Parent.prototype.named, 1, 'the prototype of a parent is out of reach')
 })
 
 test('security: assignment cannot alias constructors', () => {

@@ -1,67 +1,64 @@
 // Class declarations and expressions - eval half
 import { operator, compile } from '../parse.js';
-import { propKey } from './access.js';
+import { args, propKey, toKey, unsafeName } from './access.js';
 import { define } from './collection.js';
-import { func, inside, list, method, named, scope, superOf, unset, usesSuper, value } from './scope.js';
+import { inside, named, scope } from './scope.js';
+import { method } from './block.js';
 import './var.js';
 
 operator('instanceof', (a, b) => (a = compile(a), b = compile(b), ctx => a(ctx) instanceof b(ctx)));
 
-// A member: { fixed (static), entries } for a method or an accessor, { fixed, key, run } for a field, { fixed, run } for a static block
-const member = m => {
-  const field = m[0] === '=', fixed = (field ? m[1] : m)[0] === 'static';
-  if (fixed) m = field ? ['=', m[1][1], m[2]] : m[1];
-  if (fixed && m?.[0] === '{}') return { fixed, run: method(null, m[1], false, []) };
-  if ([':', 'get', 'set'].includes(m[0])) return { fixed, entries: compile(m) };
-  return { fixed, key: propKey(field ? m[1] : m), run: field ? method(null, m[2], true) : () => undefined };
+// What `super.x` reads from, in a scope of members: no program can spell the name
+const HOME = 'super.';
+const member = key => {
+  const home = compile(HOME), self = compile('this');
+  return ctx => { const k = toKey(key(ctx)); return unsafeName(k) ? undefined : Reflect.get(Object(home(ctx)), k, self(ctx)); };
 };
-const isMaker = m => m[0] === ':' && m[1] === 'constructor';
-// Private members are kept under their `#name`, out of enumeration
-const isPrivate = k => k[0] === '#';
+operator('.', (a, b) => a === 'super' ? member(() => b) : undefined);
+operator('[]', (a, b) => a === 'super' ? member(compile(b)) : undefined);
+operator('()', (a, b) => {
+  if (a?.[1] !== 'super' || a[0] === '()') return;
+  const self = compile('this');
+  a = compile(a); b = args(b);
+  return ctx => a(ctx).apply(self(ctx), b(ctx));
+});
 
 operator('class', (name, base, body) => named(name, () => {
-  const all = list(body).filter(Boolean), maker = all.find(isMaker);
-  const [, , ps, code] = maker?.[2] ?? [], sup = usesSuper(ps) | usesSuper(code);
   base = base && compile(base);
-  // Members stand in a scope that knows the parent: `super` of an instance, or of the class
-  const [make, members] = inside({ names: ['super'] }, () => [
-    maker && func(ps, code, false, sup ? ['this', 'super'] : ['this']), all.filter(m => !isMaker(m)).map(member)
-  ]);
+  let make;
+  const list = (!body ? [] : body[0] === ';' ? body.slice(1) : [body]).filter(Boolean);
+  const members = inside([HOME], () => list.map(m => {
+    if (m[0] === '=' && m[1][0] === 'static') m = ['static', ['=', m[1][1], m[2]]];
+    const fixed = m[0] === 'static';
+    if (fixed) m = m[1];
+    const [op, key, value] = m;
+    // `super()` is a name of the constructor
+    if (op === ':' && key === 'constructor') return make = inside(['this', 'super'], () => method(value[2], value[3], [])), {};
+    if ([':', 'get', 'set'].includes(op)) return { fixed, entries: compile(m) };
+    if (op === '{}') return { fixed, run: method(null, key) };
+    return { fixed, key: propKey(op === '=' ? key : m), run: method(null, op === '=' ? ['return', value] : null) };
+  }));
 
   return ctx => {
-    const Parent = base?.(ctx), home = base ? Parent.prototype : Object.prototype;
-    const [inner, outer] = [home, base ? Parent : Function.prototype].map(parent => { const s = scope(ctx); s.super = parent; return s; });
+    const Parent = base?.(ctx), fields = [], inits = [];
     const cls = function (...args) {
-      if (!new.target) throw TypeError(`Class constructor ${name ?? ''} cannot be invoked without 'new'`);
-      const s = scope(inner);
-      // Fields are set as soon as there is an instance
-      let made = false;
-      const init = self => {
-        if (made) throw ReferenceError('Super constructor may only be called once');
-        made = true, s.this = self;
-        for (const set of fields) set(self);
-        return self;
-      };
-      const construct = base ? (...args) => init(Reflect.construct(Parent, args, new.target)) : undefined;
-      if (base && !make) return construct(...args);
-      if (sup) s.super = superOf(home, () => value(s, 'this'), construct);
-      if (base) unset(s, 'this'); else init(this);
+      if (!new.target) throw TypeError('Class constructor must be called with new');
+      const s = scope(inner), init = self => { s.this = self; for (const set of fields) set(self); };
+      s.super = (...args) => init(Reflect.construct(Parent, args, new.target));
+      if (!base) init(this); else if (!make) s.super(...args);
       const res = make?.(s, args);
-      return res !== null && (typeof res === 'object' || typeof res === 'function') ? res : value(s, 'this');
+      return Object(res) === res ? res : s.this;
     };
-    if (base) Object.setPrototypeOf(cls, Parent), Object.setPrototypeOf(cls.prototype, home);
-    Object.defineProperty(cls, 'name', { value: name ?? '', configurable: true });
-
-    // Methods and names of fields first, then what is static, in order
-    const sets = members.map(({ fixed, entries, key, run }) => {
-      const at = fixed ? outer : inner;
-      if (entries) return define(fixed ? cls : cls.prototype, entries(at), false), null;
-      const k = key?.(at);
-      return self => { const v = run(at, [], self); if (key) define(self, [[k, v]], !isPrivate(String(k))); };
-    });
-    const fields = sets.filter((set, i) => set && !members[i].fixed);
+    if (base) Object.setPrototypeOf(cls, Parent), Object.setPrototypeOf(cls.prototype, Parent.prototype);
     if (name) ctx[name] = cls;
-    sets.forEach((set, i) => set && members[i].fixed && set(cls));
+    const [inner, outer] = [Parent?.prototype, Parent].map(home => ({ ...scope(ctx), [HOME]: home }));
+    for (const { fixed, entries, key, run } of members) {
+      const s = fixed ? outer : inner, k = key?.(s);
+      if (entries) define(fixed ? cls : cls.prototype, entries(s), false);
+      // Private members are kept under their `#name`, out of enumeration
+      else if (run) (fixed ? inits : fields).push(self => { const v = run(s, [], self); if (key) define(self, [[k, v]], k[0] !== '#'); });
+    }
+    for (const set of inits) set(cls);
     return cls;
   };
 }));

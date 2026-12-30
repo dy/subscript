@@ -39,14 +39,13 @@ operator('()', (a, b) => {
   // Group: (expr) - no second argument means grouping, not call
   if (b === undefined) return a == null ? err('Empty ()') : compile(a);
   b = args(b);
-  while (a?.[0] === '()' && a.length === 2) a = a[1];
+  // Inline call handling for x(), a.b(), a[b](), (x)()
   const guard = callGuard(a);
-  if (guard < 0) return () => undefined;
-  // A value has no `this`, nor has a name declared in the program. a.b(), a[b]() and names of the context do
-  if (typeof a === 'string' ? compile.find?.(a)?.own : a && !isLval(a)) return a = compile(a), ctx => a(ctx)(...b(ctx));
-  return call(a, guard ?
+  return guard < 0 ? () => undefined : call(a, guard ?
     (obj, path, ctx) => (path = toKey(path), unsafeName(path) ? undefined : obj[path](...b(ctx))) :
-    (obj, path, ctx) => obj[path](...b(ctx)));
+    (obj, path, ctx) => obj[path](...b(ctx))) ??
+    // A value has no `this`
+    (a = compile(a), ctx => a(ctx)(...b(ctx)));
 });
 
 // Left-value check (valid assignment target)
@@ -58,16 +57,15 @@ export const isLval = n =>
     (n[0] === '()' && n.length === 2 && isLval(n[1]))
   ));
 
-// What a reference stands for, an object and a key of it: x, a.b, a[b], (x)
+// What a reference stands for, an object and a key of it: x, a.b, a[b], (x). A value stands for none
 const call = (a, fn, obj, path) => (
   a == null ? err('Empty ()') :
   a[0] === '()' && a.length == 2 ? call(a[1], fn) :
-  typeof a === 'string' ? (obj = compile.find?.(a)?.at) ? ctx => fn(obj(ctx), a, ctx) : ctx => fn(ctx, a, ctx) :
+  typeof a === 'string' ? (obj = compile.at(a), ctx => fn(obj(ctx), a, ctx)) :
   a[0] === '.' ? (obj = compile(a[1]), path = a[2], ctx => fn(obj(ctx), path, ctx)) :
   a[0] === '?.' ? (obj = compile(a[1]), path = a[2], ctx => { const o = obj(ctx); return o == null ? undefined : fn(o, path, ctx); }) :
   a[0] === '[]' && a.length === 3 ? (obj = compile(a[1]), path = compile(a[2]), ctx => fn(obj(ctx), path(ctx), ctx)) :
-  a[0] === '?.[]' ? (obj = compile(a[1]), path = compile(a[2]), ctx => { const o = obj(ctx); return o == null ? undefined : fn(o, path(ctx), ctx); }) :
-  (a = compile(a), ctx => fn([a(ctx)], 0, ctx))
+  a[0] === '?.[]' ? (obj = compile(a[1]), path = compile(a[2]), ctx => { const o = obj(ctx); return o == null ? undefined : fn(o, path(ctx), ctx); }) : undefined
 );
 
 // Calls bypass member-read compilation to preserve `this`. Classify the key

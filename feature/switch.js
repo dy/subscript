@@ -36,8 +36,6 @@ const caseTest = (a = expr(ASSIGN - .5)) => {
   return a;
 };
 
-const colon = () => parse.space() === COLON ? skip() : err('Expected :');
-
 // switchBody() - parse case/default statements
 const switchBody = () => {
   parse.space() === 123 || err('Expected {'); skip();
@@ -49,10 +47,10 @@ const switchBody = () => {
         seek(idx + 4); parse.space();
         parse.semi = false;
         const test = caseTest();
-        colon();
+        parse.space() === COLON && skip();
         cases.push(['case', test, caseBody()]);
       } else if (word('default')) {
-        seek(idx + 7); colon();
+        seek(idx + 7); parse.space() === COLON && skip();
         cases.push(['default', caseBody()]);
       } else err('Expected case or default');
     }

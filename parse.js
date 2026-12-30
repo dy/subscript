@@ -200,14 +200,14 @@ export const operator = (op, fn, prev = operators[op]) =>
 // Compile AST to evaluator function
 // Note: [, value] serializes to [null, value] in JSON, both forms accepted
 export const compile = node => (
-  !Array.isArray(node) ? compile.find?.(node)?.read ?? compile.id(node) :
+  !Array.isArray(node) ? compile.id(node) :
   node[0] == null ? (v => () => v)(node[1]) :  // == catches both undefined and null
   operators[node[0]]?.(...node.slice(1)) ?? err(`Unknown operator: ${node[0]}`, node?.loc)
 );
 
 // Identifier compiler hook. Eval layers can replace context lookup policy.
-// compile.find(name), set by eval/scope.js, tells about a name in a function or a block: { read, at, own }, how it is read,
-// what holds it, and whether the program declares it there or it is the context's
 compile.id = node => node === undefined ? () => undefined : ctx => ctx?.[node];
+// What holds an identifier, to write it: the context, or a scope of eval/scope.js
+compile.at = () => ctx => ctx;
 
 export default parse;

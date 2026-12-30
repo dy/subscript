@@ -1,6 +1,8 @@
 // Binding patterns: names of let/const/var, loops, parameters and destructuring assignment. Registers no operators
 import { compile } from '../parse.js';
-import { propKey, prop, unsafeName } from './access.js';
+import { isLval, prop, propKey, unsafeName } from './access.js';
+
+const err = msg => { throw Error(msg) };
 
 // Comma list into array: null → [], 'a' → ['a'], [',', 'a', 'b'] → ['a', 'b']
 const list = a => !a ? [] : a[0] === ',' ? a.slice(1) : [a];
@@ -9,26 +11,24 @@ const list = a => !a ? [] : a[0] === ',' ? a.slice(1) : [a];
 const take = (iterable, n, res = []) => { for (const v of iterable) if (res.push(v) >= n) break; return res; };
 
 // Compile a binding pattern: x, x = 1, [a, , ...b], {a, b: c = 1, [k]: d, ...e}. The binder takes a value and declares its
-// names in the scope it is given. One that is to `assign` writes them where they are, and members too: o.x
+// names in the scope it is given, or if it is to `assign`, writes them where they are, and members too: o.x
 export const bind = (pattern, assign) => {
-  if (typeof pattern === 'string') {
-    const at = assign && compile.find?.(pattern)?.at;
-    return at ? (v, ctx) => { at(ctx)[pattern] = v; } : (v, ctx) => { ctx[pattern] = v; };
+  if (assign && isLval(pattern)) {
+    const ref = prop(pattern, (obj, key) => v => { obj[key] = v; });
+    return (v, ctx) => ref(ctx)?.(v);
   }
+  if (typeof pattern === 'string') return (v, ctx) => { ctx[pattern] = v; };
   const [op, a, b] = pattern;
   if (op === '=') {
     const set = bind(a, assign), def = compile(b);
     return (v, ctx) => set(v === undefined ? def(ctx) : v, ctx);
   }
   const items = list(a);
-  if (op === '[]' && pattern.length < 3) {
+  if (op === '[]') {
     const set = params(a, assign), n = items.some(p => p?.[0] === '...') ? Infinity : items.length;
     return (v, ctx) => set(take(v, n), ctx);
   }
-  if (op !== '{}') {
-    const ref = prop(pattern, (obj, key) => [obj, key]);
-    return (v, ctx) => { const at = ref(ctx); if (at) at[0][at[1]] = v; };
-  }
+  if (op !== '{}') err('Invalid binding');
   const props = items.map(p => {
     if (p[0] === '...') {
       const set = bind(p[1], assign);

@@ -195,19 +195,22 @@ jessie`async function f() { return await Promise.resolve(42) }`({ Promise })
 
 #### Differences from JS
 
-What Jessie evaluates gives the values, errors and effects of strict JS, except:
+A valid program gives the values, errors and effects of strict JS, except:
 
-+ The top of a program is its context: `let`, `const`, `function` and `class` there become properties of the context, `const` can be assigned again, and `f()` gets the context as `this`. Inside a function or a block they are its own.
++ The top of a program is its context: `let`, `const`, `function` and `class` there become properties of the context, and `f()` gets the context as `this`. Inside a function or a block they are its own.
 + A name that is not there reads `undefined`, and assigning it creates it in the context.
 + `arguments` is such a name: use `...args`.
 + `await` gives a value only in `return` (see above).
 + `using`, `function*`, `yield`, `for await` and `new.target` parse but are not evaluated: they throw.
 + `import` and `export` do nothing.
 + A label stands only on a loop.
++ `super.x` is read and called, not assigned.
++ `(a?.b)()` and `delete a?.b.c` give `undefined` and `true` where `a.b` is nullish and JS throws.
 + `#x` of a class is hidden from enumeration, not from code outside the class.
-+ `f.name` and `f.length` are not set, `f + ''` is not its source, and messages of errors differ.
-+ The parser lets some unfinished source through that JS refuses, like `a *` or `try {}` alone.
++ `name` and `length` of a function or a class are not those of its source, `f + ''` is not the source, and messages of errors differ.
 + `constructor`, `prototype` and `__*` read `undefined` ([safety](./README.md#safety)).
+
+A program is not checked. What JS refuses may run: `const` assigned again, a name read before its `let` (`undefined`) or declared twice, `break` outside a loop, a `try {}` alone.
 
 #### ASI (Automatic Semicolon Insertion)
 

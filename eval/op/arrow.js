@@ -2,8 +2,8 @@
 import { operator } from '../../parse.js';
 import { func, scope } from '../scope.js';
 
-operator('=>', (a, b) => {
-  // A `{}` body is a block: an object needs parens, `({…})`
-  const isBlock = b?.[0] === '{}', run = func(a?.[0] === '()' ? a[1] : a, isBlock ? b[1] : b, !isBlock);
-  return ctx => (...args) => run(scope(ctx), args);
+operator('=>', (ps, body) => {
+  // A `{}` body is a block: an object needs parens, `({…})`. It has no value
+  const isBlock = body?.[0] === '{}', [set, run] = func(ps?.[0] === '()' ? ps[1] : ps, isBlock ? ['{', body[1]] : body);
+  return ctx => (...args) => { const s = scope(ctx); set(args, s); const r = run(s); return isBlock ? undefined : r; };
 });

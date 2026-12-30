@@ -3,7 +3,7 @@ import { operator, compile } from '../../parse.js';
 
 // Simple assign helper for x, a.b, a[b], (x)
 const assign = (a, fn, obj, key) =>
-  typeof a === 'string' ? (obj = compile.find?.(a)?.at) ? ctx => fn(obj(ctx), a, ctx) : ctx => fn(ctx, a, ctx) :
+  typeof a === 'string' ? (obj = compile.at(a), ctx => fn(obj(ctx), a, ctx)) :
   a[0] === '.' ? (obj = compile(a[1]), key = a[2], ctx => fn(obj(ctx), key, ctx)) :
   a[0] === '[]' && a.length === 3 ? (obj = compile(a[1]), key = compile(a[2]), ctx => fn(obj(ctx), key(ctx), ctx)) :
   a[0] === '()' && a.length === 2 ? assign(a[1], fn) :
