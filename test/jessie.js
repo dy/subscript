@@ -626,6 +626,40 @@ test('jessie: ASI before ++ and -- on a new line', () => {
   is(run('let a = 1\n++a\na'), 2)
 })
 
+test('jessie: ASI before ++ and -- sees a line break through comments', () => {
+  is(parse('a\n/* c */ ++b'), [';', 'a', ['++', 'b']])
+  is(parse('a /*\n*/ --b'), [';', 'a', ['--', 'b']])
+  is(parse('a\n/* c */ // d\n/* e */ ++b'), [';', 'a', ['++', 'b']])
+  is(parse('a /* c */ ++\nb'), [';', ['++', 'a', null], 'b'])
+  is(parse('a /* c */ [b]'), ['[]', 'a', 'b'])
+  parse('ab\n++c'), is(parse('a+ ++b'), ['+', 'a', ['++', 'b']], 'a line break of the source before')
+})
+
+test('jessie: ASI after a statement before + - /', () => {
+  is(parse('return\n-a'), [';', ['return'], ['-', 'a']])
+  is(parse('if (a) { b }\n+c'), [';', ['if', 'a', 'b'], ['+', 'c']])
+  is(parse('if (a) { b }\n/c/.test(d)'), [';', ['if', 'a', 'b'], ['()', ['.', ['//', 'c'], 'test'], 'd']])
+  is(parse('a: while (b) { c }\n-d'), [';', [':', 'a', ['while', 'b', 'c']], ['-', 'd']])
+  is(parse('if (a) b\n-c'), ['if', 'a', ['-', 'b', 'c']], 'an expression goes on')
+  is(parse('a\n/b/c'), ['/', ['/', 'a', 'b'], 'c'])
+  is(run('let f = a => { if (a) { a++ }\n/x/.test("x") && a++; return\n-a }; f(1)'), undefined)
+})
+
+test('jessie: a `;` before a line break belongs to its group', () => {
+  is(parse('for (;\n;) a'), ['for', [';', null, null], 'a'])
+  is(parse('for (a; b;\n) c'), ['for', [';', 'a', 'b'], 'c'])
+})
+
+test('jessie: a list of statements of any length', () => {
+  for (const s of ['a\n', 'a;', 'a;b\n', 'a; // b\n', '++a\n', 'if (a) { b }\n'])
+    for (const w of [s => s, s => `{${s}}`, s => `function f() {${s}}`]) {
+      let t = parse(w(s.repeat(2e4)))
+      while (t[0] !== ';') t = t.at(-1)
+      is(t.length > 2e4, true, s)
+    }
+  is(parse('a; import b from "c"; export d'), [';', 'a', ['import', ['from', 'b', [, 'c']]], ['export', 'd']])
+})
+
 test('jessie: ASI flat arrays', () => {
   // 2 stmts - both forms should be identical
   is(parse('a;b'), [';', 'a', 'b'])
