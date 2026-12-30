@@ -1,7 +1,7 @@
 // Async/await/yield: async function, async arrow, await, yield expressions - parse half
 import { parse, unary, expr, skip, seek, keyword, cur, idx, word, peek } from '../parse.js';
 
-const TOKEN = 200, PREFIX = 140, ASSIGN = 20, OPAREN = 40;
+const TOKEN = 200, ACCESS = 170, PREFIX = 140, ASSIGN = 20, OPAREN = 40;
 
 // await expr → ['await', expr]
 unary('await', PREFIX);
@@ -34,7 +34,7 @@ keyword('yield', PREFIX, () => {
 keyword('async', TOKEN, () => {
   if (nlAhead(idx)) return;
   parse.space();
-  if (word('function')) return ['async', expr(PREFIX)];
+  if (word('function')) return ['async', expr(ACCESS)]; // a call after it is the async function's
   // member head: key, #key, [key], "key", or a whole *g() {} method
   const from = idx, newline = parse.newline, semi = parse.semi;
   let m = expr(TOKEN - .5);

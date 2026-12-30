@@ -10,25 +10,24 @@
  *   ({let})           → ['()', ['{}', 'let']]               (let as identifier)
  *   var x             → ['var', 'x']
  */
-import { expr, keyword, seek, idx, next, parse, cur, word } from '../parse.js';
+import { expr, keyword, seek, idx, next, parse, cur, skip, word } from '../parse.js';
 
-const STATEMENT = 5, SEQ = 10, COMP = 90;
+const STATEMENT = 5, SEQ = 10, TOKEN = 200, COMMA = 44, EQ = 61;
 
-// The binding is read first: an `in`/`of` after it is a for head's own, left for the
-// head to read (loop.js). Otherwise expr(SEQ-1) reads on from the binding through `=`
-// and the comma chain, so we get the whole declarator list. If nothing parses, the
-// keyword falls back to identifier (`{let}`, `(let)`, bare `let`, etc.). For
-// `for (let in/of obj)`, expr reads `in`/`of` as a bare identifier — backtrack so the
-// binary op picks `let` up.
+// A declarator is a binding, a name or a pattern, and its `=`. What follows is not its own:
+// the next one after a comma, a for head's `in`/`of` (loop.js), or the next statement
+// (`let a\n-b`). If nothing parses, the keyword falls back to identifier (`{let}`, `(let)`,
+// bare `let`, etc.). For `for (let in/of obj)`, the binding is the bare `in`/`of`: backtrack
+// so the binary op picks `let` up.
 const decl = kw => {
-  const from = idx;
-  let node = expr(COMP);
-  if (node && (word('in') || word('of'))) return [kw, node];
-  node = expr(SEQ - 1, 0, node);
-  if (node == null) return kw;
-  if (kw === 'let' && (node === 'in' || node === 'of')) return seek(from), kw;
-  if (node[0] === ',') return [kw, ...node.slice(1)];
-  return [kw, node];
+  const from = idx, node = [kw];
+  for (let a; (a = expr(TOKEN - .5)) != null; skip()) {
+    const c = parse.space();
+    if (kw === 'let' && !node[1] && (a === 'in' || a === 'of') && c !== EQ && c !== COMMA && !word('in') && !word('of')) return seek(from), kw;
+    node.push(c === EQ ? expr(SEQ, 0, a) : a);
+    if (parse.space() !== COMMA) break;
+  }
+  return node[1] ? node : kw;
 };
 
 keyword('let', STATEMENT + 1, () => decl('let'));

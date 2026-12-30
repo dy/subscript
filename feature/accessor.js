@@ -8,7 +8,7 @@
  */
 import { token, expr, skip, next, parse, cur, idx, prec, seek } from '../parse.js';
 
-const ASSIGN = 20, TOKEN = 200;
+const BODY = 4.5 /* as block() of if.js */, ASSIGN = 20, TOKEN = 200;
 const LF = 10, CR = 13;
 const DQUOTE = 34, HASH = 35, SQUOTE = 39, OPAREN = 40, CPAREN = 41, PERIOD = 46, _0 = 48, _9 = 57, OBRACKET = 91, OBRACE = 123, CBRACE = 125;
 
@@ -55,7 +55,7 @@ const accessor = (kind) => a => {
   parse.space();
   if (cur.charCodeAt(idx) !== OBRACE) return false;
   skip();
-  return [kind, name, params, expr(0, CBRACE)];
+  return [kind, name, params, expr(BODY, CBRACE)];
 };
 
 // TOKEN, like `#` and `*`, so they fire inside `static`'s operand (unary prec
@@ -85,7 +85,7 @@ const generator = (member, name, params) => {
   params = expr(0, CPAREN) || null;
   if (member && !paramish(params) || parse.space() !== OBRACE) return;
   skip();
-  return [':', name, ['function*', null, params, expr(0, CBRACE) || null]];
+  return [':', name, ['function*', null, params, expr(BODY, CBRACE) || null]];
 };
 token('*', TOKEN, speculate(a => !a && (generator() || false)));
 // Infix `*` is multiplication — EXCEPT at a member boundary: class bodies
@@ -120,7 +120,7 @@ token('{', ASSIGN - 1, a => {
   if (Array.isArray(key) && key[0] === 'async') isAsync = true, key = key[1];
   // Accept identifier or string-literal node as key
   if (!isMethodKey(key)) return;
-  let value = ['function', null, a[2], expr(0, CBRACE) || null];
+  let value = ['function', null, a[2], expr(BODY, CBRACE) || null];
   if (isAsync) value = ['async', value];
   const node = [':', key, value];
   return wrap ? [wrap, node] : node;

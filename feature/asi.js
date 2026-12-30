@@ -2,14 +2,17 @@
 // Parser core has no awareness of `;`, newlines, or block ends — everything
 // dialect-specific (statement separator, line-break-sensitive call/access,
 // `}` as implicit terminator) lives here.
-import { parse, prec, cur, idx, seek } from '../parse.js';
+import { parse, prec, cur, idx, seek, next, peek } from '../parse.js';
 
-const SPACE = 32, LF = 10, SEMI = 59, BLOCK_END = 125, BRACKET = 91, PAREN = 40, PLUS = 43, MINUS = 45, SLASH = 47;
+const SPACE = 32, LF = 10, SEMI = 59, BLOCK_END = 125, BRACKET = 91, PAREN = 40, SLASH = 47, NINE = 57, BACKTICK = 96, BRACE = 123;
 // prec.asi customizable before importing (default: prec[';']).
 const lvl = prec.asi ?? prec[';'];
 // One statement of a list: the next one is left to the loop that reads the list,
 // so the depth of a parse is the nesting of its source, not its length.
 const ONE = lvl - .25;
+// An object is read at ACCESS or below; above it an arrow's body, a class's static block
+// and a member's name after `static` and `async`. What follows a `:` is read at LABEL.
+const SEQ = 10, LABEL = 18.5, ACCESS = 170;
 
 // Cache pristine parse.space / parse.step on first load so re-imports REPLACE
 // (not chain) — otherwise `prec.asi=0; await import('./asi.js?v=disabled')`
@@ -21,12 +24,23 @@ const isNode = a => Array.isArray(a) || typeof a === 'string';
 // A node is a *statement* (vs an expression) when its operator sits at
 // statement precedence — `;` and the statement keywords register at or just
 // above prec[';']. A bare `{…}` is a block statement when its body is one, and
-// a label is one with its statement.
-// Used to decide ASI before `[`/`(`/`+`/`-`/`/`: a statement can't be indexed, called
-// or be an operand, so `{a;b}[x]` and `if(c){}\n(x)` split, while `a\n(b)` stays a call.
+// a label is one with its statement. A declaration is one where a statement begins.
 const STMT = (prec[';'] ?? 5) + 1;
 const isStmt = n => Array.isArray(n) &&
-  (prec[n[0]] <= STMT || (n[0] === '{}' && isStmt(n[1])) || (n[0] === ':' && isStmt(n[2])));
+  (prec[n[0]] <= STMT || (n[0] === '{}' && isStmt(n[1])) || (n[0] === ':' && isStmt(n[2])) || (n === first && isDecl(n)));
+const isDecl = n => n[0] === 'async' ? isDecl(n[1]) : (n[0] === 'function' || n[0] === 'function*' || n[0] === 'class') && n[1];
+
+// What the statement being read began with. Nothing begins one in `(…)` and `[…]`.
+let first, inner = false;
+// Whether the group being read holds members, as a class and an object do, and the groups around it.
+let members = false, block = false;
+const outer = [];
+
+// A statement can't be indexed, called or be an operand. Over a line break nor can
+// an arrow's `{…}`, or one a statement begins with.
+const ends = n => isStmt(n) || (line === idx && (n[0] === '{}' ? n === first : isArrow(n)));
+const isArrow = n => n[0] === 'async' ? isArrow(n[1]) : n[0] === '=>' && n[2][0] === '{}';
+const isPostfix = n => (n[0] === '++' || n[0] === '--') && n[2] === null;
 
 // A class's member with a body ends at its `}`: `m() {} [k]() {}` is two.
 const isMember = n => n[0] === ':' || n[0] === 'get' || n[0] === 'set' || n[0] === 'static';
@@ -71,36 +85,56 @@ parse.space = (cc, from) => {
 // Sub-expression boundary: clear sticky flags on entry so outer state
 // doesn't bleed into `(...)`, `[...]`, `{...}`. Top-level parse() also calls
 // this with no args.
-parse.enter = () => (line = -1, parse.newline = parse.semi = false);
+parse.enter = (p, end) => {
+  end ? outer.push(members) : outer.length = 0;
+  members = end === BLOCK_END && !p && !block; // statements are read above 0
+  inner = end === 41 || end === 93;
+  line = -1, block = parse.newline = parse.semi = false;
+};
 
 // `}` closes a block — outer context sees an implicit newline. A hard semicolon
 // consumed inside a group belongs to that group (`for (;\n;) a`).
-parse.exit = (p, end) => { if (end === BLOCK_END) parse.newline = true; parse.semi = false; };
+parse.exit = (p, end) => { if (end === BLOCK_END) parse.newline = true; parse.semi = inner = false; members = outer.pop(); };
+
+// Whether `cc`, which may go on from `a`, begins a statement instead:
+// `[` on a new line or after a member; `{`, a method's body among members, on a new line
+// elsewhere; `(` and `\`` over a line break after `a++`, or after a literal within an
+// expression (`let a = 1\n(b)`); `++`/`--` on a new line, after a comment too. All do after
+// a statement, where `+` and `-` are signs and `/` begins a regex: `{a;b}[x]` and
+// `if(c){}\n(x)` split, while `a\n(b)` stays a call.
+const begins = (a, p, cc) =>
+  cc === BRACE ? line === idx && !members && a[0] === '()' :
+  (cc === BRACKET ? lineBreak() || isMember(a) :
+  cc === PAREN || cc === BACKTICK ? (line === idx && isPostfix(a)) || (a[0] == null && p >= lvl && lineBreak()) :
+  cc !== SLASH && line === idx && cur.charCodeAt(idx + 1) === cc) || ends(a);
+const opens = [];
+for (const c of '{[(`/+-') opens[c.charCodeAt(0)] = true;
 
 // Wrap iteration step: bail at high prec when `;\n` consumed; fire ASI before
-// `[`/`(`/`++`/`--` that begin a new statement; fire ASI when no operator continues
+// a token that begins a new statement; fire ASI when no operator continues
 // across a newline.
 parse.step = (a, p, cc, expr) => {
   if (parse.semi && p >= lvl) return false;
   if (a && !isNode(a)) return null;
-  if (isNode(a)) {
-    // `[` continues an expression as a member index, but on a new line or
-    // after a statement or a member it starts one. `(` continues an expression as a call;
-    // it only starts a new statement after a statement node, or — at
-    // sub-expression precedence — acts as a boundary on a new line (`let a\n(x)`).
-    // `++`/`--` on a new line, after a comment too, belongs to what follows it, never
-    // to `a`. After a statement `+` and `-` are signs and `/` begins a regex.
-    const brk = (cc === BRACKET || cc === PAREN) && lineBreak(), sign = cc === PLUS || cc === MINUS;
-    if (parse.semi ||
-      (cc === BRACKET && (brk || isStmt(a) || isMember(a))) ||
-      (cc === PAREN && (isStmt(a) || (brk && p >= lvl))) ||
-      (sign && line === idx && cur.charCodeAt(idx + 1) === cc) ||
-      ((sign || cc === SLASH) && isStmt(a)))
-      return asi(a, p, expr) ?? null;
+  if (!isNode(a)) {
+    parse.semi = false; // a statement begins: the `;` before it is spent
+    const from = idx, starts = !inner && (p < lvl || p === STMT - .5 || (p === LABEL && !members));
+    inner = false;
+    // a member may have a keyword's name: `delete(k) {}`
+    if (members && (p <= SEQ || p > ACCESS) && cc > NINE && parse.id(cc)) {
+      if (a = next(parse.id), peek() === PAREN) return a;
+      seek(from);
+    }
+    block = cc === BRACE && (starts || p > ACCESS);
+    a = baseStep(null, p, cc, expr);
+    if (starts) first = a;
+    return a;
   }
-  else parse.semi = false; // a statement begins: the `;` before it is spent
+  // an operand ends with the statement it is in: the `;` is there for both
+  if (parse.semi || (opens[cc] && begins(a, p, cc))) return asi(a, p, expr) ?? (parse.semi = true, null);
+  if (cc === BACKTICK) parse.newline = false; // a tag goes on over a line break
   const nl = parse.newline;
-  return baseStep(a, p, cc, expr) ?? (isNode(a) && nl ? asi(a, p, expr) ?? null : null);
+  return baseStep(a, p, cc, expr) ?? (nl ? asi(a, p, expr) ?? null : null);
 };
 
 const asi = parse.asi = (a, p, expr, b, items) => {

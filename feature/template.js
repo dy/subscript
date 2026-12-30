@@ -6,7 +6,7 @@
 import { parse, skip, err, expr, lookup, cur, idx } from '../parse.js';
 import { scanString } from './string.js';
 
-const ACCESS = 170, BACKTICK = 96, DOLLAR = 36, OBRACE = 123;
+const SEQ = 10, ACCESS = 170, BACKTICK = 96, DOLLAR = 36, OBRACE = 123;
 
 // Parse template body after opening ` — string and expression segments
 // strictly alternate (string, expr, string, …), so every interpolation is
@@ -22,7 +22,7 @@ const parseBody = () => {
     if (c === BACKTICK) return skip(), parts;
     if (c !== DOLLAR || cur.charCodeAt(idx + 1) !== OBRACE) err('Unterminated template');
     skip(2);
-    parts.push(expr(0, 125));
+    parts.push(expr(SEQ - .5, 125));
   }
 };
 
@@ -30,7 +30,7 @@ const parseBody = () => {
 const wrapBody = p => p.length < 2 && p[0]?.[0] === undefined ? p[0] || [,''] : ['`', ...p];
 
 const prev = lookup[BACKTICK];
-// Tagged templates: decline when ASI with newline (return undefined to let ASI handle)
+// Tagged templates: decline where parse.newline is up (return undefined to let ASI handle)
 lookup[BACKTICK] = (a, prec) =>
   a && prec < ACCESS ? (parse.asi && parse.newline ? void 0 : (skip(), ['``', a, ...parseBody()])) : // tagged
   !a ? (skip(), wrapBody(parseBody())) : // plain

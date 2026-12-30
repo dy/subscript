@@ -660,6 +660,70 @@ test('jessie: a list of statements of any length', () => {
   is(parse('a; import b from "c"; export d'), [';', 'a', ['import', ['from', 'b', [, 'c']]], ['export', 'd']])
 })
 
+// ECMA-262 §12.10: a line break ends a statement where the next token can't go on from it
+test('jessie: ASI after a declaration, a block or an arrow with a body', () => {
+  const f = ['function', 'f', null, null], b = ['()', 'b']
+  for (const [s, n] of [
+    ['function f() {}', f], ['async function f() {}', ['async', f]], ['function* f() {}', ['function*', 'f', null, null]],
+    ['class A {}', ['class', 'A', null, null]], ['{ a }', ['{}', 'a']], ['a: { c }', [':', 'a', ['{}', 'c']]],
+    ['x = () => {}', ['=', 'x', ['=>', ['()', null], ['{}', null]]]], ['let a', ['let', 'a']], ['let a, c', ['let', 'a', 'c']]
+  ]) {
+    is(parse(s + '\n-b'), [';', n, ['-', 'b']], s)
+    is(parse(s + '\n+b'), [';', n, ['+', 'b']], s)
+    is(parse(s + '\n/b/'), [';', n, ['//', 'b']], s)
+    is(parse(s + '\n(b)'), [';', n, b], s)
+    is(parse(s + '\n`b`'), [';', n, [, 'b']], s)
+    is(parse(s + ' // c\n-b'), [';', n, ['-', 'b']], s)
+  }
+  is(parse('x = function () {}\n-b'), ['=', 'x', ['-', ['function', '', null, null], 'b']], 'an expression goes on')
+  is(parse('x = {}\n-b'), ['=', 'x', ['-', ['{}', null], 'b']])
+  is(run('let a = 5, b\n-a'), -5)
+})
+
+test('jessie: no ASI before ( and ` on a new line within an expression', () => {
+  is(parse('x = a\n(b)'), ['=', 'x', ['()', 'a', 'b']])
+  is(parse('return a\n(b)'), ['return', ['()', 'a', 'b']])
+  is(parse('x = a\n`b`'), ['=', 'x', ['``', 'a', [, 'b']]])
+  is(parse('a++\n(b)'), [';', ['++', 'a', null], ['()', 'b']])
+  is(run('let f = x => x + 1\nlet a = f\n(2)\na'), 3)
+})
+
+test('jessie: a tag after an earlier line', () => {
+  is(parse('a\nb`c`'), [';', 'a', ['``', 'b', [, 'c']]])
+  is(run('let a = 1\nlet s = t`x${a}`\ns', { t: (p, v) => p.join('_') + v }), 'x_1')
+})
+
+test('jessie: a block on a new line after a call or an empty body', () => {
+  const call = ['()', 'a', null], b = ['{}', 'b']
+  is(parse('a()\n{ b }'), [';', call, b])
+  is(parse('class A { static { a()\n{ b } } }'), ['class', 'A', null, ['static', ['{}', [';', call, b]]]])
+  is(parse('switch (c) { case 1: a()\n{ b } }'), ['switch', 'c', ['case', [, 1], [';', call, b]]])
+  is(parse('class A { a()\n{ b } }'), ['class', 'A', null, [':', 'a', ['function', null, null, 'b']]], 'a method')
+  is(parse('x = { a()\n{ b } }'), ['=', 'x', ['{}', [':', 'a', ['function', null, null, 'b']]]])
+  is(parse('while (a);\n{ b }'), [';', ['while', 'a', undefined], b])
+})
+
+test('jessie: a method named by a keyword', () => {
+  for (const k of ['delete', 'return', 'if', 'for', 'typeof', 'new', 'function', 'class', 'let', 'break', 'in']) {
+    const m = [':', k, ['function', null, 'a', 'b']]
+    is(parse(`x = { ${k}(a) { b } }`), ['=', 'x', ['{}', m]])
+    is(parse(`class A { ${k}(a) { b } static ${k}(a) { b } }`), ['class', 'A', null, [';', m, ['static', m]]])
+  }
+  is(run('({ delete(k) { return k + 1 } }).delete(2)'), 3)
+  is(parse('x = { a: async function () {}, b: typeof(c) }'),
+    ['=', 'x', ['{}', [',', [':', 'a', ['async', ['function', '', null, null]]], [':', 'b', ['typeof', ['()', 'c']]]]]])
+  is(parse('a: { if (b) break a\nc }'), [':', 'a', ['{}', [';', ['if', 'b', ['break', 'a']], 'c']]], 'a label is no key')
+})
+
+test('jessie: an async function is called whole', async () => {
+  is(parse('(async function () {}())'), ['()', ['()', ['async', ['function', '', null, null]], null]])
+  is(await run('(async function () { return 1 }())'), 1)
+})
+
+test('jessie: a list of statements of any length runs', () => {
+  is(run('let a = 0;' + 'a++\n'.repeat(4e4) + 'a'), 4e4)
+})
+
 test('jessie: ASI flat arrays', () => {
   // 2 stmts - both forms should be identical
   is(parse('a;b'), [';', 'a', 'b'])

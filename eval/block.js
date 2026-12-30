@@ -1,7 +1,7 @@
 // Blocks, functions of statements and jumps out of them
-import { operator, operators, compile } from '../parse.js';
+import { operator, compile } from '../parse.js';
 import { func, inside, names, scope } from './scope.js';
-import './seq.js';
+import { seq } from './seq.js';
 
 // break, continue and return are thrown, up to the loop or the function they end: [JUMP, kind, label or value]
 export const JUMP = Symbol('jump');
@@ -16,8 +16,7 @@ const hoist = all => [
   ...all.filter(fnName).map(n => ['let', ['=', fnName(n), nameless(n)]]),
   ...all.filter(n => !fnName(n)).map(n => n?.[0] === 'class' && n[1] ? ['let', ['=', n[1], n]] : n)
 ];
-const seq = operators[';'];
-operator(';', (...all) => seq(...hoist(all)));
+operator(';', (...all) => seq(hoist(all)));
 export const list = n => hoist(n == null ? [] : n[0] === ';' ? n.slice(1) : [n]);
 const steps = all => all.length === 1 ? all[0] : [';', ...all];
 

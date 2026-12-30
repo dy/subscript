@@ -3,13 +3,13 @@ import { parse, skip, expr, err, keyword, parens, word, idx, seek } from '../par
 
 const STATEMENT = 5, SEMI = 59;
 
-// block() - parse required { body }
-export const block = () =>
-  (parse.space() === 123 || err('Expected {'), skip(), expr(STATEMENT - .5, 125) || null);
+// block() - parse required { body }: statements, or members at 0 (asi.js tells them so)
+export const block = (p = STATEMENT - .5) =>
+  (parse.space() === 123 || err('Expected {'), skip(), expr(p, 125) || null);
 
-// body() - parse { body } or single statement
+// body() - parse { body } or single statement. A `;` that ends its line is an empty one.
 export const body = () =>
-  parse.space() !== 123 ? expr(STATEMENT + .5) : (skip(), expr(STATEMENT - .5, 125) || null);
+  parse.space() !== 123 || parse.semi ? expr(STATEMENT + .5) : (skip(), expr(STATEMENT - .5, 125) || null);
 
 // Check for `else` after optional semicolon. The preceding body may have
 // triggered ASI (`x=1;\n`), leaving `parse.semi=true`. That sticky flag

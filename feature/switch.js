@@ -39,6 +39,7 @@ const caseTest = (a = expr(ASSIGN - .5)) => {
 // switchBody() - parse case/default statements
 const switchBody = () => {
   parse.space() === 123 || err('Expected {'); skip();
+  parse.enter?.(STATEMENT, CBRACE);
   inSwitch++;
   const cases = [];
   try {
@@ -56,8 +57,8 @@ const switchBody = () => {
     }
   } finally { inSwitch--; }
   skip();
-  // switchBody consumes its `}` by hand (expr() never sees it), so fire the
-  // block-close hook expr() would have fired — ASI marks the implicit newline,
+  // switchBody consumes its `{` and `}` by hand (expr() never sees them), so fire the
+  // hooks expr() would have fired — ASI marks the implicit newline,
   // letting `switch (x) {…} return y` chain like every other block statement.
   parse.exit?.(0, CBRACE);
   return cases;
