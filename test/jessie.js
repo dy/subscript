@@ -436,6 +436,28 @@ test('jessie: import path', () => {
   is(ast[1][1], './module.js')
 })
 
+test('jessie: default and destructured parameters', () => {
+  const ctx = () => ({ o: { p: 3, q: [4, 5] }, d: 9 })
+  const run = (src, ctx) => compile(parse(src))(ctx)
+  for (const [params, args, expected] of [
+    ['x = 4', '', 4],
+    ['x = 4', 'null', null],
+    ['y, x = y + d', '1', 10],
+    ['{ p: x }', 'o', 3],
+    ['{ x = 1 } = {}', '', 1],
+    ['{ q: [, x] }', 'o', 5],
+    ['[a, x = 2]', '[1]', 2],
+    ['a, { p }, ...x', '1, o, 2, 3', [2, 3]],
+    ['{}, x', 'o, 1', 1]
+  ]) {
+    is(run(`((${params}) => x)(${args})`, ctx()), expected, `(${params}) => x`)
+    is(run(`function f(${params}) { return x }; f(${args})`, ctx()), expected, `function f(${params})`)
+  }
+  const outer = { x: 0, p: 0 }
+  run('((x = 4, { p }) => x)(1, { p: 2 })', outer)
+  is(outer, { x: 0, p: 0 }, 'parameters stay local')
+})
+
 test('jessie: import default', () => {
   const ast = parse("import X from './x.js'")
   is(ast[0], 'import')
