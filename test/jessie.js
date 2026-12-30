@@ -615,6 +615,17 @@ test('jessie: ASI basic', () => {
   is(ast[2], 'b')
 })
 
+test('jessie: ASI before ++ and -- on a new line', () => {
+  is(parse('a\n++b'), [';', 'a', ['++', 'b']])
+  is(parse('a = b\n--c'), [';', ['=', 'a', 'b'], ['--', 'c']])
+  is(parse('a // x\n++\nb'), [';', 'a', ['++', 'b']])
+  is(parse('a++\nb'), [';', ['++', 'a', null], 'b'])
+  is(parse('a ++'), ['++', 'a', null])
+  is(parse('a +\n++b'), ['+', 'a', ['++', 'b']])
+  is(run('let a = 1, b = 1\na\n++b\n;[a, b]'), [1, 2])
+  is(run('let a = 1\n++a\na'), 2)
+})
+
 test('jessie: ASI flat arrays', () => {
   // 2 stmts - both forms should be identical
   is(parse('a;b'), [';', 'a', 'b'])
