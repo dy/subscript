@@ -175,8 +175,8 @@ test('parse: operators filed by second char', t => {
   binary('@', 90), binary('@@', 100), binary('@=', 20)
   let seen = []
   for (const d of lookup[64].ops) {
-    const { op, kw } = d
-    Object.defineProperty(d, 'kw', { get: () => (seen.push(op), kw) })
+    const { op, pre } = d
+    Object.defineProperty(d, 'pre', { get: () => (seen.push(op), pre) })
   }
   is(parse('a @ b'), ['@', 'a', 'b'])
   is(seen.filter(op => op !== '@'), [])

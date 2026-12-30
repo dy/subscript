@@ -81,15 +81,16 @@ export let idx, cur,
   // precedence registry - features register via token(), others can read
   prec = {},
 
-  // create operator checker/mapper - for symbols and special cases
-  token = (op, p = SPACE, map, c = op.charCodeAt(0)) => register({
+  // create operator checker/mapper - for symbols and special cases.
+  // `pre` ones only begin an operand: after one they are not tried
+  token = (op, p = SPACE, map, pre = false, c = op.charCodeAt(0)) => register({
     op, l: op.length, p: prec[op] = !lookup[c] && prec[op] || p, map,
-    word: op.toUpperCase() !== op, kw: false
+    word: op.toUpperCase() !== op, pre
   }),
 
   binary = (op, p, right = false) => token(op, p, (a, b) => a && (b = expr(p - (right ? .5 : 0))) && [op, a, b]),
 
-  unary = (op, p, post) => token(op, p, a => post ? (a && [op, a]) : (!a && (a = expr(p - .5)) && [op, a])),
+  unary = (op, p, post) => token(op, p, a => post ? (a && [op, a]) : (a = expr(p - .5)) && [op, a], !post),
 
   literal = (op, val) => token(op, 200, a => !a && [, val]),
 
@@ -133,7 +134,7 @@ export let idx, cur,
   // introspect keyword precedence. parse.prop set by collection.js to
   // prevent matching {keyword: value}.
   keyword = (op, p, map) => (prec[op] ??= p, register({
-    op, l: op.length, p, map, word: true, kw: true
+    op, l: op.length, p, map, word: true, pre: true
   }));
 
 // One dispatcher per first char. Its op descriptors are filed by second char, so
@@ -145,14 +146,15 @@ export let idx, cur,
 // descriptors (overrides) may retry, until a failed map resets the commitment.
 const dispatch = (ops, tail, by = [], one = ops.filter(d => d.l < 2),
   fn = (a, curPrec, curOp, from = idx, r, d, i, list = by[cur.charCodeAt(idx + 1)] || one) => {
-    for (i = 0; (d = list[i++]);) {
-      if (d.kw && a) continue;
+    for (i = 0; i < list.length;) {
+      d = list[i++];
+      if (d.pre && a) continue;
       if (curOp ? d.op !== curOp :
         !((d.l < 3 || cur.substr(idx, d.l) === d.op) &&
           (!d.word || !parse.id(cur.charCodeAt(idx + d.l))) &&
           (curOp = d.op))) continue;
       if (curPrec >= d.p) continue;
-      if (d.kw && parse.prop && !parse.prop(idx + d.l)) continue;
+      if (d.pre && d.word && parse.prop && !parse.prop(idx + d.l)) continue;
       idx += d.l;
       if (r = d.map(a)) return loc(r, from);
       idx = from, curOp = 0;

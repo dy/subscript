@@ -376,6 +376,22 @@ test('justin: comments', () => {
   is(justin(expr)({ a: 'a' }), 'a')
 })
 
+test('justin: comments configured between parses', () => {
+  const prev = parse.comment
+  try {
+    is(parse('a / b'), ['/', 'a', 'b'])
+    parse.comment = { ...prev, '#': '\n' }
+    is(parse('  # note\na /* b */ + c'), ['+', 'a', 'c'])
+    parse.comment['--'] = '\n'
+    is(parse('a -- note\n- b'), ['-', 'a', 'b'])
+    parse.comment = { '--': '\n' }
+    is(parse(' -- note\na / b'), ['/', 'a', 'b'])
+    throws(() => parse('a /* b */'))
+  } finally {
+    parse.comment = prev
+  }
+})
+
 test('justin: identities', t => {
   is(justin(`a !== b`)({ a: 1, b: 2 }), true)
   is(justin(`a === b`)({ a: 1, b: '1' }), false)

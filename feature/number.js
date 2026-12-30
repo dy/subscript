@@ -20,10 +20,10 @@ const dec = c =>
   c === UNDERSCORE ||
   ((c === _E || c === _e) && ((c = cur.charCodeAt(idx + 1)) >= _0 && c <= _9 || c === PLUS || c === MINUS) ? 2 : 0);
 
-// Decimal number: 123, 1.5, 1e-3, 1_000
+// Decimal number: 123, 1.5, 1e-3, 1_000 (only a separator makes it NaN)
 const num = a => {
-  let str = strip(next(dec));
-  return (a = +str) != a ? err() : [, a];
+  const str = next(dec);
+  return (a = +str) != a && (a = +strip(str)) != a ? err() : [, a];
 };
 
 // Char test for prefix base (with underscore support)
