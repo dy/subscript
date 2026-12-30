@@ -1,6 +1,6 @@
 // Arrow function operator - eval half
 import { operator, compile } from '../../parse.js';
-import { params } from '../var.js';
+import { params } from '../bind.js';
 
 // RETURN: array to hold value - reused, no allocation per throw
 export const RETURN = [];
@@ -19,7 +19,7 @@ operator('=>', (a, b) => {
       set: (l, k, v) => ((k in l ? l : ctx)[k] = v, true),
       has: (l, k) => k in l || (ctx ? k in ctx : false)
     });
-    bind(args, l, fnCtx);
+    bind(args, fnCtx, l);
     try { const r = b(fnCtx); return isBlock ? undefined : r; }
     catch (e) { if (e === RETURN) return e[0]; throw e; }
   };

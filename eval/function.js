@@ -1,11 +1,11 @@
 // Function declarations and expressions - eval half
 import { operator, compile } from '../parse.js';
 import { RETURN } from './op/arrow.js';
-import { params as binder } from './var.js';
+import { params as bindParams } from './bind.js';
 
 operator('function', (name, params, body) => {
   body = body ? compile(body) : () => undefined;
-  const bind = binder(params);
+  const bind = bindParams(params);
   return ctx => {
     const fn = (...args) => {
       const l = {};
@@ -14,7 +14,7 @@ operator('function', (name, params, body) => {
         set: (l, k, v) => ((k in l ? l : ctx)[k] = v, true),
         has: (l, k) => k in l || k in ctx
       });
-      bind(args, l, fnCtx);
+      bind(args, fnCtx, l);
       try { return body(fnCtx); }
       catch (e) { if (e === RETURN) return e[0]; throw e; }
     };

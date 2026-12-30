@@ -1,7 +1,7 @@
 // Loops - eval half
 import { operator, compile } from '../parse.js';
 import { RETURN } from './op/arrow.js';
-import { destructure } from './var.js';
+import { bind } from './bind.js';
 
 export const BREAK = Symbol('break'), CONTINUE = Symbol('continue');
 
@@ -64,12 +64,12 @@ operator('for', (head, body) => {
 
 const forOf = (name, iterable, body) => {
   iterable = compile(iterable); body = compile(body);
-  const isPattern = Array.isArray(name);
+  const isPattern = Array.isArray(name), set = bind(name);
   return ctx => {
     let res;
     const prev = isPattern ? null : ctx[name];
     for (const val of iterable(ctx)) {
-      if (isPattern) destructure(name, val, ctx); else ctx[name] = val;
+      set(val, ctx, ctx);
       try { res = body(ctx); } catch (e) {
         if (e === BREAK) break;
         if (e === CONTINUE) continue;
@@ -84,12 +84,12 @@ const forOf = (name, iterable, body) => {
 
 const forIn = (name, obj, body) => {
   obj = compile(obj); body = compile(body);
-  const isPattern = Array.isArray(name);
+  const isPattern = Array.isArray(name), set = bind(name);
   return ctx => {
     let res;
     const prev = isPattern ? null : ctx[name];
     for (const key in obj(ctx)) {
-      if (isPattern) destructure(name, key, ctx); else ctx[name] = key;
+      set(key, ctx, ctx);
       try { res = body(ctx); } catch (e) {
         if (e === BREAK) break;
         if (e === CONTINUE) continue;

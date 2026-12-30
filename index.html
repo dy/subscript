@@ -325,6 +325,7 @@ const FEATURE_PATHS = {
   string: 'feature/string.js',
   literal: 'feature/literal.js',
   access: 'feature/access.js',
+  bind: 'eval/bind.js',                   // eval only: has no syntax of its own
   group: 'feature/group.js',
   seq: 'feature/seq.js',
 
@@ -376,7 +377,7 @@ const featureOrder = [
   // Operators - order matters for token chain
   'assign', 'logical', 'bit', 'cmp', 'equality', 'arithmetic', 'increment',
   // Expression features
-  'seq', 'access',
+  'seq', 'access', 'bind',
   // Justin additions
   'comment', 'identity', 'nullish', 'pow', 'unary',
   'literal', 'ternary', 'arrow', 'spread', 'optional',
@@ -386,6 +387,24 @@ const featureOrder = [
   'function', 'async', 'class',
   'try', 'switch', 'module', 'asi'
 ]
+
+// Modules that other features import, by the features that need them, directly or through another one
+const BINDS = ['arrow', 'accessor', 'collection', 'var', 'loop', 'group', 'function', 'try', 'switch']
+const DEPENDENCIES = {
+  // block, body - control flow
+  'if': ['loop', 'switch', 'function', 'try', 'group'],
+  // BREAK, CONTINUE - try, switch
+  loop: ['group', 'function', 'try', 'switch'],
+  // RETURN - function, loop, try
+  arrow: ['function', 'loop', 'try'],
+  'var': ['loop', 'group'],
+  // bind, params - whatever binds names
+  bind: BINDS,
+  // prop, unsafe, isLval - group; elems, args, toKey, unsafeName - unary (new), optional, spread, bind
+  access: ['group', 'unary', 'optional', 'spread', ...BINDS],
+  // ACC - collection
+  accessor: ['collection']
+}
 
 // UI feature groups (maps to internal IDs)
 const FEATURES = [
@@ -686,10 +705,10 @@ const PURE_PARSE = new Set([
 const evalPath = p => p.replace(/^feature\//, 'eval/')
 const featureSources = {}
 const uniquePaths = [...new Set(Object.values(FEATURE_PATHS))]
-const allPaths = [
+const allPaths = [...new Set([
   ...uniquePaths,
   ...uniquePaths.filter(p => !PURE_PARSE.has(p)).map(evalPath)
-]
+])]
 await Promise.all(allPaths.map(async path => {
   const res = await fetch('./' + path)
   if (res.ok) featureSources[path] = await res.text()
@@ -770,26 +789,10 @@ function buildWorkerSrc() {
   const evalExports = {
     loop: ['BREAK', 'CONTINUE'],            // control flow symbols
     arrow: ['RETURN'],                       // return symbol (in eval/op/arrow.js)
-    'var': ['destructure'],                  // destructuring
-    access: ['unsafe', 'toKey', 'unsafeName', 'isLval', 'prop', 'elems'],
+    bind: ['bind', 'params'],                // binding patterns
+    access: ['unsafe', 'toKey', 'unsafeName', 'isLval', 'prop', 'elems', 'args'],
     accessor: ['ACC'],
     unit: ['unit']                           // wrapped unit() that registers parse + eval (overrides parse-side)
-  }
-
-  // Feature dependencies - these features import from other features
-  const dependencies = {
-    // if exports block, body - used by control flow features
-    'if': ['loop', 'switch', 'function', 'try', 'group'],
-    // loop exports BREAK, CONTINUE - used by try, switch
-    loop: ['group', 'function', 'try', 'switch'],
-    // arrow exports RETURN - used by function, loop, try
-    arrow: ['function', 'loop', 'try'],
-    // var exports destructure - used by loop
-    'var': ['loop', 'group'],
-    // access exports prop, unsafe, isLval - used by group; elems, toKey, unsafeName - by unary (new), optional, spread
-    access: ['group', 'unary', 'optional', 'spread'],
-    // accessor exports ACC - used by collection
-    accessor: ['collection']
   }
 
   // Helper: emit a single half (parse or eval) wrapped in IIFE
@@ -805,8 +808,8 @@ function buildWorkerSrc() {
   for (const featureId of featureOrder) {
     // Check if feature should be included (either selected, or needed by a selected feature)
     let shouldInclude = selected.has(featureId)
-    if (!shouldInclude && dependencies[featureId]) {
-      shouldInclude = dependencies[featureId].some(x => selected.has(x))
+    if (!shouldInclude && DEPENDENCIES[featureId]) {
+      shouldInclude = DEPENDENCIES[featureId].some(x => selected.has(x))
     }
     if (!shouldInclude) continue
 
@@ -818,13 +821,13 @@ function buildWorkerSrc() {
     if (includedPaths.has(path)) continue
     includedPaths.add(path)
 
-    // Parse half — registers tokens/operators
+    // Parse half — registers tokens/operators (an eval-only module has none)
+    const ePath = evalPath(path)
     const parseCode = featureSources[path]
-    if (parseCode) emitHalf(path, parseCode, parseExports[featureId])
-    else console.warn('Missing parse source for feature:', featureId, path)
+    if (!parseCode) console.warn('Missing parse source for feature:', featureId, path)
+    else if (ePath !== path) emitHalf(path, parseCode, parseExports[featureId])
 
     // Eval half — registers operator handlers (optional; pure-parse features have no eval/)
-    const ePath = evalPath(path)
     const evalCode = featureSources[ePath]
     if (evalCode) emitHalf(ePath, evalCode, evalExports[featureId])
   }
@@ -1255,17 +1258,6 @@ toggleBtn.addEventListener('click', () => {
   chevron.style.transform = sidebar.classList.contains('collapsed') ? 'rotate(180deg)' : ''
 })
 
-// Feature dependencies - these features import from other features
-// Includes transitive dependencies (e.g., group→loop→block means group needs block)
-const DEPENDENCIES = {
-  'if': ['loop', 'switch', 'function', 'try', 'group'],
-  loop: ['group', 'function', 'try', 'switch'],
-  arrow: ['function', 'loop', 'try'],
-  'var': ['loop', 'group'],
-  access: ['group', 'unary', 'optional', 'spread'],
-  accessor: ['collection']
-}
-
 // Bundle generation - import version (requires subscript package)
 function generateImportBundle() {
   // Build import list with proper paths
@@ -1289,7 +1281,7 @@ function generateImportBundle() {
     imports.push(`import 'subscript/${path}'`)
     // Eval half (if it exists in fetched sources)
     const ePath = evalPath(path)
-    if (featureSources[ePath]) imports.push(`import 'subscript/${ePath}'`)
+    if (ePath !== path && featureSources[ePath]) imports.push(`import 'subscript/${ePath}'`)
   }
 
   return `// subscript dialect (${selected.size} features)
@@ -1325,7 +1317,7 @@ async function generateSelfContainedBundle() {
     featurePaths.push(path);
     // Eval half (if it exists in fetched sources)
     const ePath = evalPath(path);
-    if (featureSources[ePath]) featurePaths.push(ePath);
+    if (ePath !== path && featureSources[ePath]) featurePaths.push(ePath);
   }
 
   // Build virtual entry that imports parse + features

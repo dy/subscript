@@ -458,6 +458,30 @@ test('jessie: default and destructured parameters', () => {
   is(outer, { x: 0, p: 0 }, 'parameters stay local')
 })
 
+// each pattern in every place that binds names, valued beside the host engine
+test('jessie: binding patterns as JS binds', () => {
+  const env = () => ({ o: { p: 3, q: [4, 5], n: null, 'a-b': 8, 0: 9 }, k: 'p', s: new Set([1, 2]), *g() { yield 1; yield 2; throw Error('read too far') } })
+  const value = fn => { try { return JSON.stringify(fn(env())) } catch (e) { return e.constructor.name } }
+  const bad = []
+  for (const [pattern, arg] of [
+    ['x', '1'], ['{ p: x = 5 }', 'o'], ['{ n: x = 5 }', 'o'], ['{ z: x = 5 }', 'o'], ['{ x = 5 }', '{}'], ['{ z: { x } = { x: 7 } }', 'o'],
+    ["{ 'a-b': x }", 'o'], ['{ 0: x }', 'o'], ['{ [k]: x }', 'o'], ['{ [k + "p"]: x = k }', 'o'], ['{ p, 0: y, ...x }', 'o'], ['{ q: [, x] }', 'o'],
+    ['[x]', 's'], ['[, x]', '"ab"'], ['[...x]', 's'], ['[...[, x]]', 's'], ['[y, x]', 'g()'], ['[y, x = y]', '[1]'], ['[[x]]', '[[1]]'],
+    ['{ p: x }', 'null'], ['[x]', 'null'], ['[x]', '1'], ['[{}, x]', '[null, 1]'], ['[{}, x]', '[0, 1]'], ['{ length: x }', '"abc"']
+  ]) for (const src of [
+    `((${pattern}) => x)(${arg})`,
+    `(function (${pattern}) { return x })(${arg})`,
+    `({ f(${pattern}) { return x } }).f(${arg})`,
+    `(() => { let r = { set v(${pattern}) { this.x = x } }; r.v = ${arg}; return r.x })()`,
+    `(() => { let ${pattern} = ${arg}; return x })()`,
+    `(() => { let r; for (let ${pattern} of [${arg}]) r = x; return r })()`
+  ]) {
+    const js = value(new Function('env', `const { o, k, s, g } = env; return ${src}`)), got = value(env => compile(parse(src))(env))
+    js === got || bad.push(`${src}: ${got}, in JS ${js}`)
+  }
+  is(bad, [])
+})
+
 test('jessie: import default', () => {
   const ast = parse("import X from './x.js'")
   is(ast[0], 'import')
