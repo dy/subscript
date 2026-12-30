@@ -121,6 +121,22 @@ test('justin: optional chaining', () => {
   is(justin('a?.b?.(arg)?.[c] ?. d')({ a: { b: d => [, , { d }] }, arg: 1, c: 2 }), 1)
 })
 
+test('justin: optional chaining skips the rest of the chain', () => {
+  let calls = 0
+  const ctx = () => ({ a: null, o: { v: null, f() { return this.x }, x: 1 }, k: () => (calls++, 'x') })
+  for (const src of ['a?.b.c', 'a?.b.c.d', 'a?.b().c', 'a?.[k()].c', 'a?.().c', 'a?.b[k()]', 'a?.b(k()).c',
+    'a?.b.c?.d.e', 'o.v?.b.c', 'o.g?.().c', 'o?.g?.().c', 'o["g"]?.()[k()]', 'o?.v?.b.c()', '(a?.b.c)'])
+    is(justin(src)(ctx()), undefined, src)
+  is(calls, 0, 'what is skipped is not evaluated')
+  is(justin('o?.f()')(ctx()), 1)
+  is(justin('o.f?.()')(ctx()), 1)
+
+  // only a nullish value before `?.` skips, and only up to the end of the group
+  for (const src of ['a.b?.c', 'o?.v.b', 'o?.g.b.c', '(a?.b).c', '(a?.b.c).d', 'o?.g()'])
+    throws(() => justin(src)(ctx()), TypeError, src)
+  is([{ o: { p: 1 } }, {}].map(justin('o?.p')), [1, undefined], 'takes only a context')
+})
+
 test('justin: parse.space override reaches feature handlers', () => {
   const prevSpace = parse.space
 
