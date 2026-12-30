@@ -10,7 +10,7 @@ import { token, expr, skip, next, parse, cur, idx, prec, seek } from '../parse.j
 
 const ASSIGN = 20, TOKEN = 200;
 const LF = 10, CR = 13;
-const DQUOTE = 34, HASH = 35, SQUOTE = 39, OPAREN = 40, CPAREN = 41, OBRACKET = 91, OBRACE = 123, CBRACE = 125;
+const DQUOTE = 34, HASH = 35, SQUOTE = 39, OPAREN = 40, CPAREN = 41, PERIOD = 46, _0 = 48, _9 = 57, OBRACKET = 91, OBRACE = 123, CBRACE = 125;
 
 const hasLineTerminator = (from, to) => {
   while (from < to) {
@@ -20,8 +20,11 @@ const hasLineTerminator = (from, to) => {
   return false;
 };
 
-const computedKeyStart = c => c === DQUOTE || c === SQUOTE || c === OBRACKET || c === HASH;
-const propertyKey = () => next(parse.id) || (computedKeyStart(cur.charCodeAt(idx)) ? expr(TOKEN - .5) : null);
+// A member's name: an identifier, or the literal, `#private` or `[computed]` key it is, a number by its value as in
+// a method and a field: `get 0x10() {}` is named 16.
+const isDigit = c => c >= _0 && c <= _9;
+const isKey = c => c === DQUOTE || c === SQUOTE || c === OBRACKET || c === HASH || isDigit(c) || c === PERIOD && isDigit(cur.charCodeAt(idx + 1));
+const propertyKey = () => isKey(cur.charCodeAt(idx)) ? expr(TOKEN - .5) : next(parse.id);
 
 const isMethodKey = a =>
   typeof a === 'string' ||
@@ -75,8 +78,9 @@ const paramish = n => n == null || typeof n === 'string' ||
     n[0] === '...' || n[0] === '{}' || n[0] === '[]'));
 const multPrec = prec['*'];
 // `key(params) { body }` after the `*`, or nothing where that shape is not there
-const generator = (member, name = propertyKey(), params) => {
-  if (!name || parse.space() !== OPAREN) return;
+const generator = (member, name, params) => {
+  parse.space();
+  if (!(name = propertyKey()) || parse.space() !== OPAREN) return;
   skip();
   params = expr(0, CPAREN) || null;
   if (member && !paramish(params) || parse.space() !== OBRACE) return;
@@ -87,12 +91,14 @@ token('*', TOKEN, speculate(a => !a && (generator() || false)));
 // Infix `*` is multiplication — EXCEPT at a member boundary: class bodies
 // have no separators, so `ctor() {} *g() {}` reaches here with the previous
 // member as `a` (ASI can't split on `*`: `x \n * y` must stay a product).
-// Only a newline/block boundary + the full method shape + a bindable param
-// list reads as a new member, joined the way asi() would join it. Below
-// ASSIGN - 1 only, where a member stands: inside an operand (`x = y⏎*g()`,
-// `static {}⏎*g() {}`) the `*` is the product's, or the next member's.
+// Only a member or a bare field before it, a newline/block boundary, the full
+// method shape and a bindable param list read as a new member, joined the way
+// asi() would join it. Below ASSIGN - 1 only, where a member stands: inside an
+// operand (`x = y⏎*g()`, `static {}⏎*g() {}`) the `*` is the product's, or the
+// next member's.
+const isMember = n => typeof n === 'string' || n != null && (n[0] === ':' || n[0] === 'get' || n[0] === 'set' || n[0] === 'static');
 token('*', ASSIGN - 1, speculate((a, node) =>
-  a && parse.newline && (node = generator(true)) && (a[0] === ';' ? (a.push(node), a) : [';', a, node])));
+  a && parse.newline && isMember(a[0] === ';' ? a.at(-1) : a) && (node = generator(true)) && (a[0] === ';' ? (a.push(node), a) : [';', a, node])));
 prec['*'] = multPrec;
 
 // Method shorthand: { foo() {} } / { async foo() {} } / class { static foo() {} }

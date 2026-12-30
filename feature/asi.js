@@ -24,6 +24,9 @@ const STMT = (prec[';'] ?? 5) + 1;
 const isStmt = n => Array.isArray(n) &&
   (prec[n[0]] <= STMT || (n[0] === '{}' && isStmt(n[1])));
 
+// A class's member with a body ends at its `}`: `m() {} [k]() {}` is two.
+const isMember = n => n[0] === ':' || n[0] === 'get' || n[0] === 'set' || n[0] === 'static';
+
 // LF immediately preceding the next non-space at i (used to detect `;\n`).
 const hasLineBreak = (i, c) => {
   while ((c = cur.charCodeAt(i)) <= SPACE) {
@@ -75,12 +78,12 @@ parse.step = (a, p, cc, expr) => {
   if (a && !isNode(a)) return null;
   if (isNode(a)) {
     // `[` continues an expression as a member index, but on a new line or
-    // after a statement it starts one. `(` continues an expression as a call;
+    // after a statement or a member it starts one. `(` continues an expression as a call;
     // it only starts a new statement after a statement node, or — at
     // sub-expression precedence — acts as a boundary on a new line (`let a\n(x)`).
     const brk = (cc === BRACKET || cc === PAREN) && lineBreak();
     if (parse.semi ||
-      (cc === BRACKET && (brk || isStmt(a))) ||
+      (cc === BRACKET && (brk || isStmt(a) || isMember(a))) ||
       (cc === PAREN && (isStmt(a) || (brk && p >= lvl))))
       return asi(a, p, expr) ?? null;
   }

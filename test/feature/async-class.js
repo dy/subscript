@@ -252,6 +252,10 @@ test('generator: method shorthand', () => {
   is(parse('class A { *g() { yield 1 } }'), ['class', 'A', null, [':', 'g', ['function*', null, null, ['yield', [, 1]]]]]);
   is(parse('class A { static *g() { yield 1 } }'), ['class', 'A', null, ['static', [':', 'g', ['function*', null, null, ['yield', [, 1]]]]]]);
   is(parse('{ *[k]() { yield 1 } }'), ['{}', [':', ['[]', 'k'], ['function*', null, null, ['yield', [, 1]]]]]);
+  is(parse('{ * g() {}, a: 1 }'), ['{}', [',', [':', 'g', ['function*', null, null, null]], [':', 'a', [, 1]]]], 'a space after the star');
+  is(parse('class A {\n  * [k]() {}\n  static async * #g() {}\n}'), ['class', 'A', null, [';',
+    [':', ['[]', 'k'], ['function*', null, null, null]],
+    ['static', [':', '#g', ['async', ['function*', null, null, null]]]]]]);
   // infix * stays multiplication
   is(parse('a * b'), ['*', 'a', 'b']);
   is(parse('x = a*b * c'), ['=', 'x', ['*', ['*', 'a', 'b'], 'c']]);
@@ -265,8 +269,26 @@ test('generator: method shorthand', () => {
   is(parse('let z = a\n* b'), ['let', ['=', 'z', ['*', 'a', 'b']]]);
   is(parse('x = y\n*g(1)\n{ h }'), [';', ['=', 'x', ['*', 'y', ['()', 'g', [, 1]]]], ['{}', 'h']]);
   is(parse('x = y\n*g(a)\n{ h }'), [';', ['=', 'x', ['*', 'y', ['()', 'g', 'a']]], ['{}', 'h']], 'a bindable argument makes it no member inside an operand');
+  is(parse('f()\n* g(a)\n{ h }'), [';', ['*', ['()', 'f', null], ['()', 'g', 'a']], ['{}', 'h']], 'nor does a call before it');
   is(parse('class A { x\n*g(a) {} }'), ['class', 'A', null, [';', 'x', [':', 'g', ['function*', null, 'a', null]]]]);
   is(parse('class A { static {}\n*g() {} }'), ['class', 'A', null, [';', ['static', ['{}', null]], [':', 'g', ['function*', null, null, null]]]], 'the method follows the static block, not inside it');
+});
+
+test('class: a member with a body ends at its brace', () => {
+  const m = key => [':', key, ['function', null, null, null]], k = ['[]', 'k'];
+  is(parse('class A { m() {} [k]() {} }'), ['class', 'A', null, [';', m('m'), m(k)]]);
+  is(parse('class A { get v() {} [k] = 1 }'), ['class', 'A', null, [';', ['get', 'v', undefined, undefined], ['=', k, [, 1]]]]);
+  is(parse('class A { static {} [k]() {} static s() {} static [k]() {} }'),
+    ['class', 'A', null, [';', ['static', ['{}', null]], m(k), ['static', m('s')], ['static', m(k)]]]);
+  is(parse('{ m: f[k], n: function () {}[k] }'), ['{}', [',', [':', 'm', ['[]', 'f', 'k']], [':', 'n', ['[]', ['function', '', null, null], 'k']]]], 'a value is indexed');
+});
+
+test('accessor: a number for a name is its value', () => {
+  is(parse('{ get 0x10() {}, set 1_0(v) {}, get .5() {} }'),
+    ['{}', [',', ['get', [, 16], undefined, undefined], ['set', [, 10], 'v', undefined], ['get', [, .5], undefined, undefined]]]);
+  is(parse('class A { static get 1E3() {} *0b11() {} }'),
+    ['class', 'A', null, [';', ['static', ['get', [, 1000], undefined, undefined]], [':', [, 3], ['function*', null, null, null]]]]);
+  is(parse('get.a'), ['.', 'get', 'a']);
 });
 
 test('using: declarations (ERM)', () => {

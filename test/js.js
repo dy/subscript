@@ -145,6 +145,8 @@ export const programs = {
     class A { static get v() { return 7 } } return A.v
     class A { #p = 1; q() { return this.#p } } return new A().q()
     class A { ["m" + 1]() { return 8 } } return new A().m1()
+    class A { m() { return 1 } ["n"]() { return 2 } get v() { return 3 } ["w"]() { return 4 } static s() {} ["x"] = 5 } const a = new A(); return [a.m(), a.n(), a.v, a.w(), a.x]
+    class A { get 0x10() { return 1 } set 1_0(v) { this.x = v } get .5() { return 2 } static get 1E3() { return 3 } } const a = new A(); a[10] = 4; return [a[16], a.x, a[.5], A[1000]]
     class A { m() { return "A" } } class B extends A { } return new B().m()
     class A { constructor(x) { this.x = x } } class B extends A { } return new B(3).x
     class A { constructor(x) { this.x = x } } class B extends A { constructor() { super(4); this.y = 1 } } const b = new B(); return [b.x, b.y]
@@ -160,6 +162,7 @@ export const programs = {
     return ({ get x() { return 5 } }).x
     const o = { a: 2, get x() { return this.a } }; return o.x
     const o = { set x(v) { this.y = v } }; o.x = 4; return o.y
+    const o = { get 0b11() { return 1 }, get .1() { return 2 } }; return [o[3], o[.1]]
     const o = { a: 1, f() { return () => this.a } }; return o.f()()
     const f = function() { return this }; return f()
     const g = () => function () { return typeof this }; return g()()
