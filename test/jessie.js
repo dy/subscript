@@ -875,6 +875,11 @@ test('jessie: a case tests an expression, its commas included', () => {
   throws(() => parse('switch (x) { case a,: y }'))
 })
 
+test('jessie: a switch cut short is an error, not a hang', () => {
+  for (const src of ['switch (x) {', 'switch (x) { case 1: a', 'switch (x) { case 1: a) }', 'switch (x) { case 1: a; ] }', 'switch (x) { default: ) }', 'switch (x) { case 1 a }', 'switch (x) { default a }'])
+    throws(() => parse(src), src)
+})
+
 test('jessie: ASI stops before switch case boundary', () => {
   is(
     parse(`switch (x) {

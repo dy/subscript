@@ -24,7 +24,7 @@ const caseBody = (c) => {
   while ((c = parse.space()) !== CBRACE && !word('case') && !word('default')) {
     if (c === SEMI) { skip(); continue; }
     parse.semi = false;
-    stmts.push(expr(STATEMENT + .5)) || err();
+    stmts.push(expr(STATEMENT + .5) || err());
   }
   return stmts.length > 1 ? [';', ...stmts] : stmts[0] || null;
 };
@@ -35,6 +35,8 @@ const caseTest = (a = expr(ASSIGN - .5)) => {
   for (a = [',', a]; parse.space() === COMMA;) skip(), a.push(expr(ASSIGN - .5) || err());
   return a;
 };
+
+const colon = () => parse.space() === COLON ? skip() : err('Expected :');
 
 // switchBody() - parse case/default statements
 const switchBody = () => {
@@ -47,10 +49,10 @@ const switchBody = () => {
         seek(idx + 4); parse.space();
         parse.semi = false;
         const test = caseTest();
-        parse.space() === COLON && skip();
+        colon();
         cases.push(['case', test, caseBody()]);
       } else if (word('default')) {
-        seek(idx + 7); parse.space() === COLON && skip();
+        seek(idx + 7); colon();
         cases.push(['default', caseBody()]);
       } else err('Expected case or default');
     }
