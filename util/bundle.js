@@ -26,20 +26,14 @@ const clone = node =>
   typeof node === 'object' ? Object.fromEntries(Object.entries(node).map(([k,v]) => [k, clone(v)])) :
   node;
 
-/** Rename identifier in AST - skip property access positions */
+/** Rename identifier in AST. Literals stay, and names of properties: a.b, {a: b}, get a() {}. {a} and {a = 1} become {a: neu} */
+const NAMED = { '.': 2, '?.': 2, ':': 1, get: 1, set: 1 };
 const renameId = (ast, old, neu) => {
-  walk(ast, (node, parent, key) => {
-    if (Array.isArray(node)) {
-      for (let i = 0; i < node.length; i++) {
-        if (node[i] === old) {
-          // Don't rename if this is a property name in a '.' or '?.' access
-          if ((node[0] === '.' || node[0] === '?.') && i === 2) continue;
-          // Don't rename if this is a property name in object literal {a: b} or shorthand {a}
-          if (node[0] === ':' && i === 1 && typeof node[1] === 'string') continue;
-          node[i] = neu;
-        }
-      }
-    }
+  const short = n => n === old ? [':', old, neu] : Array.isArray(n) && n[0] === '=' && n[1] === old ? [':', old, ['=', neu, n[2]]] : n;
+  walk(ast, node => {
+    if (!Array.isArray(node) || node[0] == null) return;
+    if (node[0] === '{}' && node.length === 2) node[1] = node[1]?.[0] === ',' ? node[1].map(short) : short(node[1]);
+    for (let i = 1; i < node.length; i++) if (node[i] === old && NAMED[node[0]] !== i) node[i] = neu;
   });
   return ast;
 };
@@ -348,24 +342,41 @@ export async function bundle(entry, read) {
     }
   }
 
+  // A prefix for each file: its name, numbered if another folder has the same one (feature/unit.js, eval/unit.js)
+  const prefixes = new Map(), taken = {};
+  for (const path of modules.keys()) {
+    const base = path.split('/').pop().replace('.js', '').replace(/[^a-zA-Z0-9]/g, '_');
+    prefixes.set(path, base + ((taken[base] = (taken[base] ?? 0) + 1) > 1 ? taken[base] : '') + '_');
+  }
+
   // Build rename maps
   const renames = new Map();
   for (const [name, paths] of allDecls) {
     if (paths.length > 1) {
       for (const path of paths) {
         if (!renames.has(path)) renames.set(path, {});
-        // Make valid JS identifier: replace non-alphanumeric with underscore
-        const prefix = path.split('/').pop().replace('.js', '').replace(/[^a-zA-Z0-9]/g, '_') + '_';
-        renames.get(path)[name] = prefix + name;
+        renames.get(path)[name] = prefixes.get(path) + name;
       }
     }
   }
+
+  // What an export of a file is called in the bundle
+  const exported = (path, name) => {
+    if (name === 'default') return traceDefault(path);
+    const local = modules.get(path)?.exports.named[name] || name;
+    return renames.get(path)?.[local] || local;
+  };
 
   const traceDefault = path => {
     const mod = modules.get(path);
     if (!mod) return null;
     const def = mod.exports.default_;
-    if (!def) return null;
+    if (!def) {
+      // export { default } from './x', export { a as default } from './x'
+      for (const re of mod.exports.reexports) for (const { name, alias } of re.names ?? [])
+        if (alias === 'default') return exported(re.resolved, name);
+      return null;
+    }
     if (typeof def === 'string') {
       const pathRenames = renames.get(path) || {};
       if (pathRenames[def]) return pathRenames[def];
@@ -454,7 +465,6 @@ export async function bundle(entry, read) {
 
     // Re-exports
     for (const re of mod.exports.reexports) {
-      const depRenames = renames.get(re.resolved) || {};
       if (re.star) {
         // export * from './x' - get all exports from that module
         const depExports = resolveExports(re.resolved, seen);
@@ -463,13 +473,7 @@ export async function bundle(entry, read) {
         }
       } else if (re.names) {
         // export { a, b } from './x'
-        const depMod = modules.get(re.resolved);
-        if (depMod) {
-          for (const { name, alias } of re.names) {
-            const local = depMod.exports.named[name] || name;
-            result[alias] = depRenames[local] || local;
-          }
-        }
+        for (const { name, alias } of re.names) result[alias] = exported(re.resolved, name);
       }
     }
     return result;

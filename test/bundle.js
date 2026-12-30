@@ -3,7 +3,8 @@
  * Node.js only - uses fs for file operations
  */
 import test, { is, ok } from 'tst'
-import { bundleFile } from '../util/bundle.js'
+import { bundle, bundleFile } from '../util/bundle.js'
+import { programs, differ } from './js.js'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { writeFile, unlink, stat } from 'fs/promises'
@@ -181,4 +182,20 @@ test('dogfood: subscript()', async () => {
     is(subscript('1 + 2')(), 3)
     is(subscript('x * 2')({ x: 21 }), 42)
   })
+})
+
+test('dogfood: jessie.js answers as JavaScript does', async () => {
+  await bundleAndRun('jessie.js', async ({ default: jessie }) => {
+    for (const group in programs) is(differ(jessie, group), [])
+  })
+})
+
+test('bundle: names stay apart', async () => {
+  const run = async files => (await import('data:text/javascript,' + encodeURIComponent(await bundle('main.js', files)))).default
+  // files of one name in two folders
+  is(await run({ 'main.js': `import { x } from './a/m.js'; import { x as y } from './b/m.js'; export default [x, y]`, 'a/m.js': 'export const x = 1', 'b/m.js': 'export const x = 2' }), [1, 2])
+  // a renamed variable: not the string, nor the property
+  is(await run({ 'main.js': `import { f } from './a.js'; const x = 2; export default [f({ x: 1 }), x]`, 'a.js': `export const f = o => { const { x } = o; return ['x', x, { x }, o.x] }` }), [['x', 1, { x: 1 }, 1], 2])
+  // a default passed on
+  is(await run({ 'main.js': `export { default } from './a.js'`, 'a.js': `const x = 3; export default x` }), 3)
 })
