@@ -21,6 +21,13 @@ test('template: expressions', t => {
   is(run('`${a > b ? "yes" : "no"}`', { a: 5, b: 3 }), 'yes')
 })
 
+test('template: null and undefined values', t => {
+  is(run('`a ${x} b`', { x: null }), 'a null b')
+  is(run('`a ${x} b`'), 'a undefined b')
+  is(run('`${x}`', { x: null }), 'null')
+  is(run('`${x}`', { x: [1, null, 2] }), '1,,2')
+})
+
 test('template: escapes', t => {
   is(run('`a\\nb`'), 'a\nb')
   is(run('`a\\tb`'), 'a\tb')

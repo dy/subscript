@@ -1,7 +1,7 @@
 // Template literals - eval half
 import { operator, compile } from '../parse.js';
 
-operator('`', (...parts) => (parts = parts.map(compile), ctx => parts.map(p => p(ctx)).join('')));
+operator('`', (...parts) => (parts = parts.map(compile), ctx => parts.reduce((s, p) => `${s}${p(ctx)}`, '')));
 operator('``', (tag, ...parts) => {
   tag = compile(tag);
   const strings = [], exprs = [];
