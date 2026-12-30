@@ -201,8 +201,9 @@ test('object: method shorthand', () => {
     [':', [, 'x/y.js'], ['function', null, [',', 'exports', 'module'], ['=', ['.', 'module', 'exports'], ['{}', null]]]]
   ]);
   // Evaluation
-  const obj = compile(parse('{ double(x) { x * 2 } }'))();
+  const obj = compile(parse('{ double(x) { return x * 2 }, none(x) { x * 2 } }'))();
   is(obj.double(5), 10);
+  is(obj.none(5), undefined, 'no return, no value, as in JS');
 });
 
 // === Additional JS statements ===

@@ -1,7 +1,7 @@
 /**
  * Object accessor properties (getters/setters) + method shorthand - parse half
  *
- *   { get x() { body } }         → ['{}', ['get', 'x', body]]
+ *   { get x() { body } }         → ['{}', ['get', 'x', undefined, body]]
  *   { set x(v) { body } }        → ['{}', ['set', 'x', 'v', body]]
  *   { *g() { body } }            → ['{}', [':', 'g', ['function*', null, params, body]]]
  *   { m(p) { body } }            → ['{}', [':', 'm', ['function', null, params, body]]]

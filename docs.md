@@ -193,6 +193,22 @@ jessie`async function f() { return await Promise.resolve(42) }`({ Promise })
 // let x = await y; x * 2  →  NaN (x is Promise)
 ```
 
+#### Differences from JS
+
+What Jessie evaluates gives the values, errors and effects of strict JS, except:
+
++ The top of a program is its context: `let`, `const`, `function` and `class` there become properties of the context, `const` can be assigned again, and `f()` gets the context as `this`. Inside a function or a block they are its own.
++ A name that is not there reads `undefined`, and assigning it creates it in the context.
++ `arguments` is such a name: use `...args`.
++ `await` gives a value only in `return` (see above).
++ `using`, `function*`, `yield`, `for await` and `new.target` parse but are not evaluated: they throw.
++ `import` and `export` do nothing.
++ A label stands only on a loop.
++ `#x` of a class is hidden from enumeration, not from code outside the class.
++ `f.name` and `f.length` are not set, `f + ''` is not its source, and messages of errors differ.
++ The parser lets some unfinished source through that JS refuses, like `a *` or `try {}` alone.
++ `constructor`, `prototype` and `__*` read `undefined` ([safety](./README.md#safety)).
+
 #### ASI (Automatic Semicolon Insertion)
 
 Jessie supports JS-style ASI – newlines at statement level act as semicolons:
@@ -319,6 +335,8 @@ operator('%%', (a, b) => {
 
 subscript`-5 %% 3`()  // 1 (true modulo)
 ```
+
+Pass `ctx` on to the evaluators of the parts, and read a name with one of its own, `compile('name')`, rather than as `ctx.name`: inside a function or a block of the program `ctx` is a scope of it, not your context.
 
 ### `operators`
 

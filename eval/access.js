@@ -10,6 +10,9 @@ compile.id = node => node === undefined || unsafe(node) ? () => undefined : ctx 
 
 const err = msg => { throw Error(msg) };
 
+// The name of a property as a literal, a class or a pattern spells it: x, 'x', [x]
+export const propKey = k => typeof k === 'string' ? () => k : (k = compile(k[0] === '[]' ? k[1] : k), ctx => toKey(k(ctx)));
+
 // Elements of an array literal or of a call's arguments: a value is one, `...x` is every one x iterates
 export const elems = (a, rest) => (
   a = !a ? [] : a[0] === ',' ? a.slice(1) : [a],
@@ -36,9 +39,12 @@ operator('()', (a, b) => {
   // Group: (expr) - no second argument means grouping, not call
   if (b === undefined) return a == null ? err('Empty ()') : compile(a);
   b = args(b);
-  // Inline call handling for x(), a.b(), a[b](), (x)()
+  while (a?.[0] === '()' && a.length === 2) a = a[1];
   const guard = callGuard(a);
-  return guard < 0 ? () => undefined : call(a, guard ?
+  if (guard < 0) return () => undefined;
+  // A value has no `this`, nor has a name declared in the program. a.b(), a[b]() and names of the context do
+  if (typeof a === 'string' ? compile.find?.(a)?.own : a && !isLval(a)) return a = compile(a), ctx => a(ctx)(...b(ctx));
+  return call(a, guard ?
     (obj, path, ctx) => (path = toKey(path), unsafeName(path) ? undefined : obj[path](...b(ctx))) :
     (obj, path, ctx) => obj[path](...b(ctx)));
 });
@@ -49,15 +55,14 @@ export const isLval = n =>
   (Array.isArray(n) && (
     n[0] === '.' || n[0] === '?.' ||
     (n[0] === '[]' && n.length === 3) || n[0] === '?.[]' ||
-    (n[0] === '()' && n.length === 2 && isLval(n[1])) ||
-    n[0] === '{}'
+    (n[0] === '()' && n.length === 2 && isLval(n[1]))
   ));
 
-// Simple call helper (no optional chaining) - handles x(), a.b(), a[b](), (x)()
+// What a reference stands for, an object and a key of it: x, a.b, a[b], (x)
 const call = (a, fn, obj, path) => (
   a == null ? err('Empty ()') :
   a[0] === '()' && a.length == 2 ? call(a[1], fn) :
-  typeof a === 'string' ? ctx => fn(ctx, a, ctx) :
+  typeof a === 'string' ? (obj = compile.find?.(a)?.at) ? ctx => fn(obj(ctx), a, ctx) : ctx => fn(ctx, a, ctx) :
   a[0] === '.' ? (obj = compile(a[1]), path = a[2], ctx => fn(obj(ctx), path, ctx)) :
   a[0] === '?.' ? (obj = compile(a[1]), path = a[2], ctx => { const o = obj(ctx); return o == null ? undefined : fn(o, path, ctx); }) :
   a[0] === '[]' && a.length === 3 ? (obj = compile(a[1]), path = compile(a[2]), ctx => fn(obj(ctx), path(ctx), ctx)) :

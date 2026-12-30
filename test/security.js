@@ -128,14 +128,19 @@ test('security: base-less classes do not expose Object statics', () => {
   is(c('new X() instanceof X', ctx), true)
   is(c('X.getPrototypeOf', ctx), undefined)
   is(c('X.getOwnPropertyDescriptor', ctx), undefined)
-  is(c('class Y { value() { return super } }; (new Y()).value()', {}), undefined)
+  is(c('class Y { value() { return super.getPrototypeOf } }; (new Y()).value()', {}), undefined)
+  is(c('class Y { value() { return super.constructor } }; (new Y()).value()', {}), undefined)
+  is(c('class Y { value(k) { return super[k] } }; (new Y()).value("constructor")', {}), undefined)
+  is(c('class Y { static value() { return super.constructor } }; Y.value()', {}), undefined)
+  throws(() => c('class Y { value() { return super } }', {}), SyntaxError, 'super is no value')
 
   function Parent() {}
-  const Child = c('class Child extends Parent { value() { return super } }; Child', { Parent })
+  const Child = c('class Child extends Parent { value() { return super.named } }; Child', { Parent })
   is(Object.getPrototypeOf(Child), Parent)
   is(Object.getPrototypeOf(Child.prototype), Parent.prototype)
   is(c('new Child() instanceof Parent', { Child, Parent }), true)
-  is(c('(new Child()).value()', { Child }), Parent)
+  Parent.prototype.named = 1
+  is(c('(new Child()).value()', { Child }), 1)
 })
 
 test('security: assignment cannot alias constructors', () => {

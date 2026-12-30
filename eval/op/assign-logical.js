@@ -5,16 +5,15 @@ import { isLval, prop } from '../access.js';
 
 const err = msg => { throw Error(msg) };
 
-// Override = to support destructuring
+// [a, b] = c, {a, b} = c
 operator('=', (a, b) => {
-  // Handle let/const/var declarations: ['=', ['let', pattern], value]
-  if (Array.isArray(a) && (a[0] === 'let' || a[0] === 'const' || a[0] === 'var')) {
-    const set = bind(a[1]);
-    b = compile(b);
-    return ctx => set(b(ctx), ctx, ctx);
+  b = compile(b);
+  if (a?.[0] === '{}' || (a?.[0] === '[]' && a.length === 2)) {
+    const set = bind(a, true);
+    return ctx => { const v = b(ctx); set(v, ctx); return v; };
   }
   isLval(a) || err('Invalid assignment target');
-  return (b = compile(b), prop(a, (obj, path, ctx) => obj[path] = b(ctx)));
+  return prop(a, (obj, path, ctx) => obj[path] = b(ctx));
 });
 
 operator('||=', (a, b) => (isLval(a) || err('Invalid assignment target'), b = compile(b), prop(a, (o, k, ctx) => o[k] ||= b(ctx))));

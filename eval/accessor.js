@@ -1,21 +1,16 @@
-// Object accessor properties (getters/setters) - eval half
-import { operator, compile } from '../parse.js';
-import { bind } from './bind.js';
+// Object accessor properties (getters/setters) - eval half: an entry of a literal or a class, [key, descriptor, true]
+import { operator } from '../parse.js';
+import { propKey } from './access.js';
+import { method } from './scope.js';
 
-// Accessor marker for object property definitions
-export const ACC = Symbol('accessor');
-
-operator('get', (name, body) => {
-  body = body ? compile(body) : () => {};
-  return ctx => [[ACC, name, {
-    get: function() { const s = Object.create(ctx || {}); s.this = this; return body(s); }
-  }]];
+operator('get', (key, _, body) => {
+  key = propKey(key);
+  const run = method(null, body);
+  return ctx => [[key(ctx), { get() { return run(ctx, [], this); } }, true]];
 });
 
-operator('set', (name, param, body) => {
-  param = bind(param);
-  body = body ? compile(body) : () => {};
-  return ctx => [[ACC, name, {
-    set: function(v) { const s = Object.create(ctx || {}); s.this = this; param(v, s, s); body(s); }
-  }]];
+operator('set', (key, param, body) => {
+  key = propKey(key);
+  const run = method(param, body);
+  return ctx => [[key(ctx), { set(v) { run(ctx, [v], this); } }, true]];
 });

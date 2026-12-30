@@ -1,35 +1,24 @@
 // try/catch/finally/throw - eval half
 import { operator, compile } from '../parse.js';
-import { RETURN } from './op/arrow.js';
-import { BREAK, CONTINUE } from './loop.js';
+import { Jump, block, inside, lexical, names, scope } from './scope.js';
+import { bind } from './bind.js';
 
-operator('try', (tryBody, ...clauses) => {
-  tryBody = tryBody ? compile(tryBody) : null;
-
-  let catchClause = clauses.find(c => c?.[0] === 'catch');
-  let finallyClause = clauses.find(c => c?.[0] === 'finally');
-
-  const catchParam = catchClause?.[1];
-  const catchBody = catchClause?.[2] ? compile(catchClause[2]) : null;
-  const finallyBody = finallyClause?.[1] ? compile(finallyClause[1]) : null;
+operator('try', (body, ...clauses) => {
+  const [caught, last] = ['catch', 'finally'].map(k => clauses.find(c => c?.[0] === k));
+  const param = caught?.[1], decl = param == null ? null : lexical(['let', param]) ?? { names: [] };
+  const [set, handle] = inside(decl, () => [decl && bind(param), caught && block(caught[2], names(param))]), end = last && block(last[1]);
+  body = block(body);
 
   return ctx => {
-    let result;
-    try {
-      result = tryBody?.(ctx);
-    } catch (e) {
-      if (e === BREAK || e === CONTINUE || e === RETURN) throw e;
-      if (catchParam !== null && catchParam !== undefined && catchBody) {
-        const had = catchParam in ctx, orig = ctx[catchParam];
-        ctx[catchParam] = e;
-        try { result = catchBody(ctx); }
-        finally { had ? ctx[catchParam] = orig : delete ctx[catchParam]; }
-      } else if (!catchBody) throw e;
+    try { return body(ctx); }
+    catch (e) {
+      if (!handle || e instanceof Jump) throw e;
+      if (!decl) return handle(ctx);
+      const s = scope(ctx, decl);
+      set(e, s);
+      return handle(s);
     }
-    finally {
-      finallyBody?.(ctx);
-    }
-    return result;
+    finally { end?.(ctx); }
   };
 });
 

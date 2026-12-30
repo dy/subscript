@@ -14,8 +14,8 @@ import './op/assign-logical.js';
 import './op/ternary.js';
 import './op/arrow.js';
 import './op/spread.js';
-import './op/optional.js';
 import './op/unary.js';
+import './op/optional.js';
 
 import './collection.js';
 import './template.js';

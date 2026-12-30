@@ -1,7 +1,8 @@
 // If/else - eval half
 import { operator, compile } from '../parse.js';
+import { block } from './scope.js';
 
 operator('if', (cond, body, alt) => {
-  cond = compile(cond); body = compile(body); alt = alt !== undefined ? compile(alt) : null;
-  return ctx => cond(ctx) ? body(ctx) : alt?.(ctx);
+  cond = compile(cond); body = block(body); alt = block(alt);
+  return ctx => cond(ctx) ? body(ctx) : alt(ctx);
 });
