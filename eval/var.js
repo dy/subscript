@@ -5,19 +5,20 @@ import { toKey, unsafeName } from './access.js';
 // Flatten comma into array: [',', a, b, c] → [a, b, c]
 const flatten = items => items[0]?.[0] === ',' ? items[0].slice(1) : items;
 
-// Destructure value into context
-export const destructure = (pattern, value, ctx) => {
-  if (typeof pattern === 'string') { ctx[pattern] = value; return; }
+// Destructure value into `to`, by default the context. Default values are read from the context
+export const destructure = (pattern, value, ctx, to = ctx) => {
+  if (typeof pattern === 'string') { to[pattern] = value; return; }
   const [op, ...raw] = pattern;
   const items = flatten(raw);
   if (op === '{}') {
     const used = [];
     for (const item of items) {
+      if (item == null) continue; // empty pattern: {}
       // Rest: {...rest}
       if (Array.isArray(item) && item[0] === '...') {
         const rest = {};
         for (const k in value) if (!used.includes(k) && !unsafeName(k)) rest[k] = value[k];
-        ctx[item[1]] = rest;
+        to[item[1]] = rest;
         break;
       }
       let key, binding, def;
@@ -30,21 +31,30 @@ export const destructure = (pattern, value, ctx) => {
       used.push(key = toKey(key));
       let val = unsafeName(key) ? undefined : value[key];
       if (val === undefined && def) val = compile(def)(ctx);
-      destructure(binding, val, ctx);
+      destructure(binding, val, ctx, to);
     }
   }
   else if (op === '[]') {
     let i = 0;
     for (const item of items) {
       if (item === null) { i++; continue; }
-      if (Array.isArray(item) && item[0] === '...') { ctx[item[1]] = value.slice(i); break; }
+      if (Array.isArray(item) && item[0] === '...') { destructure(item[1], value.slice(i), ctx, to); break; }
       let binding = item, def;
       if (Array.isArray(item) && item[0] === '=') [, binding, def] = item;
       let val = value[i++];
       if (val === undefined && def) val = compile(def)(ctx);
-      destructure(binding, val, ctx);
+      destructure(binding, val, ctx, to);
     }
   }
+};
+
+// Function parameters: returns a binder of arguments to names in `l`. A pattern or a default value
+// binds as an element of an array pattern does
+export const params = ps => {
+  ps = !ps ? [] : ps[0] === ',' ? ps.slice(1) : [ps];
+  if (ps.every(p => typeof p === 'string')) return (args, l) => ps.forEach((p, i) => l[p] = args[i]);
+  ps = ['[]', [',', ...ps]];
+  return (args, l, ctx) => destructure(ps, args, ctx, l);
 };
 
 const varOp = (...decls) => {
