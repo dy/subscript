@@ -34,6 +34,16 @@ test('template: escapes', t => {
   is(run('`\\${x}`'), '${x}')
 })
 
+test('template: a line break is \\n, as in JS', t => {
+  for (const br of ['\n', '\r\n', '\r']) {
+    is(parse('`a' + br + 'b`'), [, 'a\nb'])
+    is(run('`' + br + '${x}' + br + br + '`', { x: 1 }), '\n1\n\n')
+    is(run('tag`a' + br + '`', { tag: s => s[0] }), 'a\n')
+  }
+  is(run('`a\\r\\nb`'), 'a\r\nb', 'an escape stays as written')
+  is(run('"a\r\nb"'), 'a\r\nb', 'only in templates')
+})
+
 test('template: a NUL is a character of the text', t => {
   is(parse('`a\0b`'), [, 'a\0b'])
   is(parse('`\0${x}\0`'), ['`', [, '\0'], 'x', [, '\0']])
