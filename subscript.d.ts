@@ -37,6 +37,7 @@ export function operator(op: string, fn: Operator): void;
 export function compile(node: AST): Evaluator;
 export namespace compile {
   let id: (node: Identifier | undefined) => Evaluator;
+  let at: (name: Identifier) => Evaluator;
 }
 
 // Default export
