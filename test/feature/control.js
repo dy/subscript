@@ -180,9 +180,8 @@ test('control: switch basic', t => {
   is(ast[3][0], 'case')
 })
 
-// ASI inside a switch body: when an inner expr() call hits a reserved
-// keyword that signals "matched but did not consume" (e.g. case/default
-// while inSwitch), the ASI loop must stop. Without the no-progress guard,
+// ASI inside a switch body: when an inner expr() call returns without
+// consuming, the ASI loop must stop. Without the no-progress guard,
 // the recursion appended to its semicolon-list until the array exceeded
 // its max length and threw `Invalid array length`.
 test('control: switch with multi-statement case bodies parses without ASI loop', t => {
@@ -193,6 +192,12 @@ test('control: switch with multi-statement case bodies parses without ASI loop',
     case 2:
       c
   }`)[0], 'switch')
+})
+
+test('control: case and default are names where no clause begins', () => {
+  is(parse('switch (x) { case 1: return\ncase 2: b }'), ['switch', 'x', ['case', [, 1], ['return']], ['case', [, 2], 'b']])
+  is(parse('switch (x) { case 1: a.case; default: ({ case: b, default: c }) }'),
+    ['switch', 'x', ['case', [, 1], ['.', 'a', 'case']], ['default', ['()', ['{}', [',', [':', 'case', 'b'], [':', 'default', 'c']]]]]])
 })
 
 test('control: switch compile', t => {

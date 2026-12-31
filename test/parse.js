@@ -348,6 +348,37 @@ test.skip('parse: low-precedence unary', t => {
   is(parse('#a*b+c'), ['+', ['#', ['*', 'a', 'b']], 'c'])
 })
 
+// ML's `let x = a in b` where `in` is membership too, in a process of its own: the operators would stay for the other tests
+test.fork('parse: a delimiter that is an operator elsewhere', { data: new URL('../', import.meta.url).href }, async ({ is, throws }, root) => {
+  const { parse, binary, group, token, keyword, expr, skip, word, until } = await import(root + 'subscript.js')
+  const pass = w => (parse.space(), word(w) || (() => { throw SyntaxError('Expected ' + w) })(), skip(w.length))
+  binary('in', 90)
+  group('[]', 200)
+  const inner = () => expr(20)
+  keyword('let', 200, () => {
+    const head = until(() => word('in'), () => expr(5))
+    return pass('in'), ['let', head, expr(5)]
+  })
+  keyword('begin', 200, () => {
+    const body = until(() => word('end'), () => expr())
+    return pass('end'), body
+  })
+  is(parse('a in b'), ['in', 'a', 'b'])
+  is(parse('let x = a in b'), ['let', ['=', 'x', 'a'], 'b'])
+  is(parse('let x = a || b + c in d in e'), ['let', ['=', 'x', ['||', 'a', ['+', 'b', 'c']]], ['in', 'd', 'e']], 'at any depth of the expression')
+  is(parse('let x = (a in b) in c'), ['let', ['=', 'x', ['()', ['in', 'a', 'b']]], 'c'], 'not in brackets')
+  is(parse('let x = f(a in b)[c in d] in e')[1][2], ['[]', ['()', 'f', ['in', 'a', 'b']], ['in', 'c', 'd']])
+  is(parse('let x = let y = a in b in c'), ['let', ['=', 'x', ['let', ['=', 'y', 'a'], 'b']], 'c'], 'one in another')
+  is(parse('let x = begin a in b end in c'), ['let', ['=', 'x', ['in', 'a', 'b']], 'c'], 'the nearest delimiter is the one')
+  await import(root + 'feature/op/ternary.js')
+  is(parse('let x = a ? b in c : d in e'), ['let', ['=', 'x', ['?', 'a', ['in', 'b', 'c'], 'd']], 'e'], 'lifted between ? and :')
+  is(parse('begin a + b end * c'), ['*', ['+', 'a', 'b'], 'c'])
+  // an error leaves none behind
+  throws(() => parse('let x = a +'))
+  throws(() => parse('let x = (a in b'))
+  is(parse('a in b'), ['in', 'a', 'b'])
+})
+
 test('parse: ternary', t => {
   is(parse('a ? b : c ? d : e'), ['?', 'a', 'b', ['?', 'c', 'd', 'e']])
   is(parse('a ? b : c ? d : e ? f : g'), ['?', 'a', 'b', ['?', 'c', 'd', ['?', 'e', 'f', 'g']]])

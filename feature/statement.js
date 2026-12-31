@@ -20,11 +20,11 @@ keyword('with', STATEMENT + 1, () => (parse.space(), ['with', parens(), body()])
 // shorthand `while(){}`). Register `:` at the property `:` precedence: when an
 // identifier is followed by `: <control-keyword>`, parse the right side at
 // statement precedence; otherwise decline and let the property `:` handle it.
-// A `;` is an empty statement, except among members: `({a:;})` lacks a value. The one that
-// ends its line is read by now (asi.js), another is left to the list.
+// A `;` is an empty statement: the one that ends its line is read by now (asi.js), another is
+// left to the list.
 const control = ['if', 'for', 'while', 'do', 'switch', 'try'];
 token(':', ASSIGN - 1, a =>
   typeof a === 'string' && (
-    parse.space() === SEMI || parse.semi ? !parse.members && [':', a, null] :
+    parse.space() === SEMI || parse.semi ? [':', a, null] :
     control.some(w => word(w)) && [':', a, expr(STATEMENT)])
 );

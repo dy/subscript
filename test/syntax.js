@@ -74,6 +74,9 @@ test('syntax: for (var x = 1 in o), Annex B.3.5', () => {
     is(JSON.stringify(jessie(`((log) => { ${src} })(log)`)({ ...env(), log: x => x })), JSON.stringify(Function('log', ...Object.keys(env()), src)(x => x, ...Object.values(env()))), `run: ${src}`)
   }
   same('for (var x = k => k in o); return x("a")'.replace(')', ' in none)'))
+  // something stands before the `in`, a name `let` too
+  for (const src of ['for (in o) x', 'for (\nin o in n) x', 'for (in; c;) x']) refused(src)
+  is(head('for (let in of) c'), ['in', 'let', 'of'])
   // what a head leaves is not its own: an error in one, then a membership
   throws(() => parse('for (var x = 1 +'))
   is(parse('a in b'), ['in', 'a', 'b'])
@@ -158,7 +161,7 @@ test('syntax: an empty statement with a label', () => {
   for (const src of ['L:;', 'L: ;\nlog(1)', 'L:;log(1)', '{ L:; }log(1)', 'L:;\nfor (const x of xs) log(x)', 'L: M:;\n{ log(1) }', 'if (n) L:;\nlog(1)', 'switch (1) { case 1: L:;\nlog(1); default: M:; }'])
     same(src)
   // a key has a value
-  for (const src of ['({ a:; })', '({ a:;\n b })', 'x = { a:;\n}', 'f({ a:; })', 'class A { a:; }']) refused(src)
+  for (const src of ['({ a:; })', '({ a:;\n b })', '({ a: /**/ ; })', 'x = { a:;\n}', 'f({ a:; })', 'class A { a:; }']) refused(src)
 })
 
 test('syntax: a number after a member, or on a new line, is no name of it', () => {

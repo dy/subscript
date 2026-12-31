@@ -10,11 +10,14 @@
 // Character codes
 const SPACE = 32;
 
+// what ends every expression being read, besides its bracket: until()
+let stop = null;
+
 // current string, index
 export let idx, cur,
 
   // parse input string to AST
-  parse = s => (idx = 0, cur = s, parse.enter?.(), s = expr(), cur[idx] ? err() : s || ''),
+  parse = s => (idx = 0, cur = s, stop = null, parse.enter?.(), s = expr(), cur[idx] ? err() : s || ''),
 
   // display error with context
   err = (msg = 'Unexpected token', at = idx,
@@ -48,15 +51,20 @@ export let idx, cur,
   // step() to inject pre-empt or post-step decisions; default just inlines the
   // op-then-id rule. Given a token, reads on from it as the left operand.
   expr = (p = 0, end, token) => {
-    let cc, newNode;
+    let cc, newNode, outer = stop, is = end ? stop = null : outer;
     if (end) parse.enter?.(p, end);
 
-    while ((cc = parse.space()) && cc !== end && (newNode = parse.step(token, p, cc, expr))) token = newNode;
+    while ((cc = parse.space()) && cc !== end && !(is && is(cc)) && (newNode = parse.step(token, p, cc, expr))) token = newNode;
 
-    if (end) cc == end ? (idx++, parse.exit?.(p, end)) : err('Unclosed ' + String.fromCharCode(end - (end > 42 ? 2 : 1)));
+    if (end) stop = outer, cc == end ? (idx++, parse.exit?.(p, end)) : err('Unclosed ' + String.fromCharCode(end - (end > 42 ? 2 : 1)));
 
     return token;
   },
+
+  // read() with a delimiter that elsewhere is an operator or a name, as `in` of ML's `let x = a in b` and Python's
+  // `for x in xs`: where is() takes what stands next, every expression in it ends, down to a bracket.
+  // null lifts the one around.
+  until = (is, read, outer = stop) => (stop = is, read = read(), stop = outer, read),
 
   // peek at next non-space char without modifying idx
   peek = (from = idx) => { while (cur.charCodeAt(from) <= SPACE) from++; return cur.charCodeAt(from); },

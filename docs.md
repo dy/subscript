@@ -317,6 +317,22 @@ token('?', 25, left => {
 })
 ```
 
+### `until(is, read)`
+
+A delimiter that is an operator or a name elsewhere. Every expression in `read` ends where `is` takes what stands next, except in brackets. `until(null, read)` lifts the delimiter around.
+
+```js
+import { keyword, until, expr, word, skip } from 'subscript'
+
+// ML: let x = a in b, where `in` is membership too
+keyword('let', 200, () => {
+  const head = until(() => word('in'), () => expr(5))
+  skip(2)  // skip 'in'
+  return ['let', head, expr(5)]
+})
+// let x = (a in b) in c → ['let', ['=', 'x', ['()', ['in', 'a', 'b']]], 'c']
+```
+
 > [!NOTE]
 > When extending operators that share a prefix (like `=`, `==`, `===`), **import shorter operators first** so longer ones are checked first in the token chain.
 > This applies to: `=`/`==`/`===`, `!`/`!=`/`!==`, `|`/`||`, `&`/`&&`, etc.

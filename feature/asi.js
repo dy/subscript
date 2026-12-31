@@ -2,9 +2,9 @@
 // Parser core has no awareness of `;`, newlines, or block ends — everything
 // dialect-specific (statement separator, line-break-sensitive call/access,
 // `}` as implicit terminator) lives here.
-import { parse, prec, cur, idx, seek, next, peek } from '../parse.js';
+import { parse, prec, cur, idx, seek, next, peek, err } from '../parse.js';
 
-const SPACE = 32, LF = 10, SEMI = 59, BLOCK_END = 125, BRACKET = 91, PAREN = 40, PERIOD = 46, SLASH = 47, ZERO = 48, NINE = 57, BACKTICK = 96, BRACE = 123;
+const SPACE = 32, LF = 10, SEMI = 59, BLOCK_END = 125, COLON = 58, BRACKET = 91, PAREN = 40, PERIOD = 46, SLASH = 47, ZERO = 48, NINE = 57, BACKTICK = 96, BRACE = 123;
 // prec.asi customizable before importing (default: prec[';']).
 const lvl = prec.asi ?? prec[';'];
 // One statement of a list: the next one is left to the loop that reads the list,
@@ -14,13 +14,11 @@ const ONE = lvl - .25;
 // and a member's name after `static` and `async`. What follows a `:` is read at LABEL.
 const SEQ = 10, LABEL = 18.5, ACCESS = 170;
 
-// Cache pristine parse.space / parse.step and the group hooks on first load so re-imports REPLACE
+// Cache pristine parse.space / parse.step on first load so re-imports REPLACE
 // (not chain) — otherwise `prec.asi=0; await import('./asi.js?v=disabled')`
 // would leave previous ASI layers active.
 const baseSpace = parse._baseSpace ??= parse.space;
 const baseStep = parse._baseStep ??= parse.step;
-const baseEnter = parse._baseEnter ??= parse.enter ?? (() => {});
-const baseExit = parse._baseExit ??= parse.exit ?? (() => {});
 const isNode = a => Array.isArray(a) || typeof a === 'string';
 
 // A node is a *statement* (vs an expression) when its operator sits at
@@ -35,11 +33,10 @@ const isDecl = n => n[0] === 'async' ? isDecl(n[1]) : (n[0] === 'function' || n[
 // What the statement being read began with.
 let first, block = false;
 // The group being read, by the bracket that closes it, and those around it. One of members, as a class's
-// or an object's, is told from a block, to other features too: parse.members. No statement begins in `(…)` and `[…]`.
+// or an object's, is told from a block. No statement begins in `(…)` and `[…]`.
 const MEMBERS = 1;
 let group;
 const outer = [];
-const within = g => parse.members = (group = g) === MEMBERS;
 const inner = () => group === 41 || group === 93;
 
 // A statement can't be indexed, called or be an operand. Over a line break nor can
@@ -93,15 +90,14 @@ parse.space = (cc, from) => {
 // doesn't bleed into `(...)`, `[...]`, `{...}`. Top-level parse() also calls
 // this with no args.
 parse.enter = (p, end) => {
-  baseEnter(p, end);
   end ? outer.push(group) : outer.length = 0;
-  within(end === BLOCK_END && !p && !block ? MEMBERS : end); // statements are read above 0
+  group = end === BLOCK_END && !p && !block ? MEMBERS : end; // statements are read above 0
   line = -1, block = parse.newline = parse.semi = false;
 };
 
 // `}` closes a block — outer context sees an implicit newline. A hard semicolon
 // consumed inside a group belongs to that group.
-parse.exit = (p, end) => { baseExit(p, end); if (end === BLOCK_END) parse.newline = true; parse.semi = false; within(outer.pop()); };
+parse.exit = (p, end) => { if (end === BLOCK_END) parse.newline = true; parse.semi = false; group = outer.pop(); };
 
 // Whether `cc`, which may go on from `a`, begins a statement instead:
 // `[` on a new line (not in `(…)` and `[…]`) or after a member; `{`, a method's body among members, on a new line
@@ -112,7 +108,7 @@ parse.exit = (p, end) => { baseExit(p, end); if (end === BLOCK_END) parse.newlin
 // line, after a member and after a statement it is the next one's number.
 const begins = (a, p, cc) =>
   cc === PERIOD ? isDigit(cur.charCodeAt(idx + 1)) && (line === idx || isMember(a) || ends(a)) :
-  cc === BRACE ? line === idx && !parse.members && a[0] === '()' :
+  cc === BRACE ? line === idx && group !== MEMBERS && a[0] === '()' :
   (cc === BRACKET ? (lineBreak() && !inner()) || isMember(a) :
   cc === PAREN || cc === BACKTICK ? (line === idx && isPostfix(a)) || (a[0] == null && p >= lvl && lineBreak()) :
   cc !== SLASH && line === idx && cur.charCodeAt(idx + 1) === cc) || ends(a);
@@ -128,9 +124,9 @@ parse.step = (a, p, cc, expr) => {
   if (a && !isNode(a)) return null;
   if (!isNode(a)) {
     parse.semi = false; // a statement begins: the `;` before it is spent
-    const from = idx, starts = !inner() && (p < lvl || p === STMT - .5 || (p === LABEL && !parse.members));
+    const from = idx, starts = !inner() && (p < lvl || p === STMT - .5 || (p === LABEL && group !== MEMBERS));
     // a member may have a keyword's name: `delete(k) {}`
-    if (parse.members && (p <= SEQ || p > ACCESS) && cc > NINE && parse.id(cc)) {
+    if (group === MEMBERS && (p <= SEQ || p > ACCESS) && cc > NINE && parse.id(cc)) {
       if (a = next(parse.id), peek() === PAREN) return a;
       seek(from);
     }
@@ -142,18 +138,17 @@ parse.step = (a, p, cc, expr) => {
   // an operand ends with the statement it is in: the `;` is there for both
   if (parse.semi || (opens[cc] && begins(a, p, cc))) return asi(a, p, expr) ?? (parse.semi = true, null);
   if (cc === BACKTICK) parse.newline = false; // a tag goes on over a line break
-  const nl = parse.newline;
-  return baseStep(a, p, cc, expr) ?? (nl ? asi(a, p, expr) ?? null : null);
+  const nl = parse.newline, b = baseStep(a, p, cc, expr);
+  if (cc === COLON && group === MEMBERS && b && !b[2]) err(); // a label may have an empty statement, a key has a value
+  return b ?? (nl ? asi(a, p, expr) ?? null : null);
 };
 
 const asi = parse.asi = (a, p, expr, b, items) => {
   if (p >= ONE) return;
   parse.semi = false;
-  // Bail if the inner expr didn't actually consume anything. Without this, a
-  // lookup handler that returns a non-array sentinel (e.g. switch.js's
-  // `reserve` flagging `case`/`default` inside a switch body) lets expr return
-  // a truthy token without advancing idx, and the outer ASI loop appends to its
-  // semicolon-list forever. Nothing before a `;` is an empty statement.
+  // Bail if the inner expr didn't actually consume anything: a lookup handler that
+  // returns a token without advancing idx would have the list grow forever. Nothing
+  // before a `;` is an empty statement.
   const beforeIdx = idx;
   b = expr(ONE);
   if (b ? idx === beforeIdx : cur.charCodeAt(idx) !== SEMI) return;

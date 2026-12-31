@@ -1,29 +1,24 @@
 // Loops: while, do-while, for, for await, break, continue, return - parse half
-import { expr, skip, parse, word, keyword, parens, idx, next, seek, loc, err } from '../parse.js';
+import { expr, skip, parse, word, keyword, parens, idx, next, seek, loc, err, until } from '../parse.js';
 import { body, follows } from './if.js';
 
 const STATEMENT = 5, SEQ = 10, CPAREN = 41, CBRACE = 125, SEMI = 59;
 
-// Where a for head begins `in` is its own, no membership: `for (var x = 1 in o)` walks `o` (the grammar's
-// [~In], Annex B.3.5). In brackets it is membership again, and so between `?` and `:` (op/ternary.js).
-const { enter, exit } = parse, outer = [];
-parse.enter = (p, end) => { end ? outer.push(parse.noIn) : outer.length = 0; parse.noIn = false; enter?.(p, end); };
-parse.exit = (p, end) => { parse.noIn = outer.pop(); exit?.(p, end); };
-
-// (init; test; step), an empty slot null, (x in o) or (x of xs). `of` takes one expression, a comma ends it.
-// Outside a head `of` is a name: `a⏎of[0] = 1` is two statements.
+// (init; test; step), an empty slot null, (x in o) or (x of xs). The head's own `in` ends what stands before it:
+// `for (var x = 1 in o)` walks `o` (the grammar's [~In], Annex B.3.5). `of` takes one expression, a comma ends it;
+// outside a head it is a name: `a⏎of[0] = 1` is two statements.
 const slot = () => expr(STATEMENT) ?? null;
 const forHead = () => {
-  skip(), parse.enter(0, CPAREN), parse.noIn = true;
-  let head = slot(), at;
-  parse.noIn = false, parse.space(), at = idx;
-  if (word('in')) skip(2), head = loc(['in', head, slot() ?? err()], at);
+  skip(), parse.enter?.(0, CPAREN);
+  let head = until(() => word('in'), slot), at;
+  parse.space(), at = idx;
+  if (word('in')) head ?? err(), skip(2), head = loc(['in', head, slot() ?? err()], at);
   else if (word('of')) skip(2), head = loc(['of', head, expr(SEQ) ?? err()], at);
   else if (parse.space() === SEMI) {
     head = [';', head];
     while (parse.space() === SEMI) loc(head), skip(), head.push(slot());
   }
-  parse.space() === CPAREN || err('Unclosed ('), skip(), parse.exit(0, CPAREN);
+  parse.space() === CPAREN || err('Unclosed ('), skip(), parse.exit?.(0, CPAREN);
   return head;
 };
 

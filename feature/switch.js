@@ -1,18 +1,8 @@
 // Switch/case/default - parse half
 // AST: ['switch', val, ['case', test, body], ['default', body], ...]
-import { parse, expr, skip, keyword, parens, idx, err, seek, lookup, word } from '../parse.js';
+import { parse, expr, skip, keyword, parens, idx, err, seek, word } from '../parse.js';
 
 const STATEMENT = 5, ASSIGN = 20, COMMA = 44, COLON = 58, SEMI = 59, CBRACE = 125;
-
-// Flag to track if we're inside switch body (case/default parsing)
-let inSwitch = 0;
-
-// Reserve 'case' and 'default' as keywords that fail outside switch body
-// Allows property names like {case:1} ONLY when not in switch context
-const reserve = (w, l = w.length, c = w.charCodeAt(0), prev = lookup[c]) =>
-  lookup[c] = (a, prec, op) => (word(w) && !a && inSwitch && (!parse.prop || parse.prop(idx + l))) || prev?.(a, prec, op);
-reserve('case');
-reserve('default');
 
 // caseBody() - parse statements until next case/default/}.
 // Each iteration clears parse.semi: a preceding `;\n` sets the ASI sticky
@@ -40,22 +30,19 @@ const caseTest = (a = expr(ASSIGN - .5)) => {
 const switchBody = () => {
   parse.space() === 123 || err('Expected {'); skip();
   parse.enter?.(STATEMENT, CBRACE);
-  inSwitch++;
   const cases = [];
-  try {
-    while (parse.space() !== CBRACE) {
-      if (word('case')) {
-        seek(idx + 4); parse.space();
-        parse.semi = false;
-        const test = caseTest();
-        parse.space() === COLON && skip();
-        cases.push(['case', test, caseBody()]);
-      } else if (word('default')) {
-        seek(idx + 7); parse.space() === COLON && skip();
-        cases.push(['default', caseBody()]);
-      } else err('Expected case or default');
-    }
-  } finally { inSwitch--; }
+  while (parse.space() !== CBRACE) {
+    if (word('case')) {
+      seek(idx + 4); parse.space();
+      parse.semi = false;
+      const test = caseTest();
+      parse.space() === COLON && skip();
+      cases.push(['case', test, caseBody()]);
+    } else if (word('default')) {
+      seek(idx + 7); parse.space() === COLON && skip();
+      cases.push(['default', caseBody()]);
+    } else err('Expected case or default');
+  }
   skip();
   // switchBody consumes its `{` and `}` by hand (expr() never sees them), so fire the
   // hooks expr() would have fired — ASI marks the implicit newline,
