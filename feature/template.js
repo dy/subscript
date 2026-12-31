@@ -30,8 +30,7 @@ const parseBody = () => {
 const wrapBody = p => p.length < 2 && p[0]?.[0] === undefined ? p[0] || [,''] : ['`', ...p];
 
 const prev = lookup[BACKTICK];
-// Tagged templates: decline where parse.newline is up (return undefined to let ASI handle)
 lookup[BACKTICK] = (a, prec) =>
-  a && prec < ACCESS ? (parse.asi && parse.newline ? void 0 : (skip(), ['``', a, ...parseBody()])) : // tagged
+  a && prec < ACCESS ? (skip(), ['``', a, ...parseBody()]) : // tagged
   !a ? (skip(), wrapBody(parseBody())) : // plain
   prev?.(a, prec);

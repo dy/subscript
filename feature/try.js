@@ -1,7 +1,7 @@
 // try/catch/finally/throw statements - parse half
 // AST (faithful): ['try', body, ['catch', param, handler]?, ['finally', cleanup]?]
 import { parse, keyword, parens, expr, word, skip, peek } from '../parse.js';
-import { block } from './if.js';
+import { block, ends } from './if.js';
 
 const STATEMENT = 5;
 
@@ -23,8 +23,6 @@ keyword('try', STATEMENT + 1, () => {
 });
 
 keyword('throw', STATEMENT + 1, () => {
-  parse.asi && (parse.newline = false);
-  parse.space();
-  if (parse.newline) throw SyntaxError('Unexpected newline after throw');
+  if (ends()) throw SyntaxError('Unexpected newline after throw');
   return ['throw', expr(STATEMENT)];
 });

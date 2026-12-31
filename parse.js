@@ -13,6 +13,13 @@ const SPACE = 32;
 // what ends every expression being read, besides its bracket: until()
 let stop = null;
 
+// a bracket's two ends, for expr() and within()
+const open = (p, end) => (parse.enter?.(p, end), stop = null);
+const close = (p, end, outer) => (
+  stop = outer,
+  parse.space() === end ? (idx++, parse.exit?.(p, end)) : err('Unclosed ' + String.fromCharCode(end - (end > 42 ? 2 : 1)))
+);
+
 // current string, index
 export let idx, cur,
 
@@ -51,20 +58,28 @@ export let idx, cur,
   // step() to inject pre-empt or post-step decisions; default just inlines the
   // op-then-id rule. Given a token, reads on from it as the left operand.
   expr = (p = 0, end, token) => {
-    let cc, newNode, outer = stop, is = end ? stop = null : outer;
-    if (end) parse.enter?.(p, end);
+    let cc, newNode, outer = stop, is = end ? open(p, end) : outer;
 
     while ((cc = parse.space()) && cc !== end && !(is && is(cc)) && (newNode = parse.step(token, p, cc, expr))) token = newNode;
 
-    if (end) stop = outer, cc == end ? (idx++, parse.exit?.(p, end)) : err('Unclosed ' + String.fromCharCode(end - (end > 42 ? 2 : 1)));
+    if (end) close(p, end, outer);
 
     return token;
   },
+
+  // read() what a bracket encloses, past the opening one, and the closing one, `end`. No delimiter around ends it: until()
+  within = (end, read, p = 0, outer = stop) => (open(p, end), read = read(), close(p, end, outer), read),
 
   // read() with a delimiter that elsewhere is an operator or a name, as `in` of ML's `let x = a in b` and Python's
   // `for x in xs`: where is() takes what stands next, every expression in it ends, down to a bracket.
   // null lifts the one around.
   until = (is, read, outer = stop) => (stop = is, read = read(), stop = outer, read),
+
+  // go to the next token: is it on a new line, or past one in a comment?
+  eol = (from = idx, c) => {
+    for (parse.space(); from < idx;) if ((c = cur.charCodeAt(from++)) === 10 || c === 13) return true;
+    return false;
+  },
 
   // peek at next non-space char without modifying idx
   peek = (from = idx) => { while (cur.charCodeAt(from) <= SPACE) from++; return cur.charCodeAt(from); },
@@ -86,15 +101,16 @@ export let idx, cur,
   // operator lookup table
   lookup = [],
 
-  // precedence registry - features register via token(), others can read
+  // precedence registry - features register via token(), others can read. An operator's level is the one it
+  // had first: `/` is division's, whatever else begins with it
   prec = {},
 
   // create operator checker/mapper - for symbols and special cases.
   // `pre` ones only begin an operand: after one they are not tried
-  token = (op, p = SPACE, map, pre = false, c = op.charCodeAt(0)) => register({
-    op, l: op.length, p: prec[op] = !lookup[c] && prec[op] || p, map,
+  token = (op, p = SPACE, map, pre = false, c = op.charCodeAt(0)) => (p = !lookup[c] && prec[op] || p, prec[op] ??= p, register({
+    op, l: op.length, p, map,
     word: op.toUpperCase() !== op, pre
-  }),
+  })),
 
   binary = (op, p, right = false) => token(op, p, (a, b) => a && (b = expr(p - (right ? .5 : 0))) && [op, a, b]),
 
@@ -137,10 +153,9 @@ export let idx, cur,
   // (a.b, a::b, a->b). Same [op, a, b] shape as binary().
   member = (op, p) => token(op, p, (a, b) => a && (b = propName(p)) && [op, a, b]),
 
-  // keyword(op, p, fn) - prefix word token with property name support.
+  // keyword(op, p, fn) - prefix word token.
   // Records p in the prec registry (like token does) so dialects can
-  // introspect keyword precedence. parse.prop set by collection.js to
-  // prevent matching {keyword: value}.
+  // introspect keyword precedence.
   keyword = (op, p, map) => (prec[op] ??= p, register({
     op, l: op.length, p, map, word: true, pre: true
   }));
@@ -163,7 +178,6 @@ const dispatch = (ops, tail, by = [], one = ops.filter(d => d.l < 2),
           (!d.word || !parse.id(cur.charCodeAt(idx + d.l))) &&
           (!a || (curOp = d.op)))) continue;
       if (curPrec >= d.p) continue;
-      if (d.pre && d.word && parse.prop && !parse.prop(idx + d.l)) continue;
       idx += d.l;
       if (r = d.map(a)) return loc(r, from);
       idx = from, curOp = 0;

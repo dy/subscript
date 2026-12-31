@@ -193,3 +193,45 @@ test('syntax: a for-of head walks one expression', () => {
   same('for (var x of (1, xs)) log(x)')
   same('for (var x in 1, o) log(x)')
 })
+
+test('syntax: a line break in a comment is one after yield and async', () => {
+  const each = body => `for (const x of (function* () { ${body} })()) log(x)`
+  for (const gap of ['\n', ' // c\n', ' /* c\n */ ', ' /* c */ \n']) {
+    same(each(`yield${gap}log(1)`))
+    same(each(`log(yield${gap})`))
+    same(`const async = 2, y = 3; let x; x = async${gap}y => 1; return typeof x`)
+    same(`const async = 2; async${gap}function f() { return 1 } return typeof f()`)
+    same(`return${gap}1`)
+    refused(`throw${gap}1`)
+    same(`for (const x of xs) { log(x); break${gap}log(2) }`)
+  }
+  same(each('yield /* c */ 1'))
+  same('let x = async /* c */ y => 1; return typeof x')
+  // the line break before the word is not after it
+  for (const src of ['c\nreturn 1 c', 'c\nthrow 1 c', 'c\nreturn /a/x', 'a: for (;;) { c\nbreak a c }', 'a: for (;;) { c\ncontinue a c }']) refused(src)
+  same('a: for (const x of xs) { log(x)\nbreak a }')
+})
+
+test('syntax: a keyword is a key where an item begins, not in an operand', () => {
+  const words = ['if', 'return', 'typeof', 'class', 'yield', 'let', 'async', 'new', 'true', 'null', 'get', 'in', 'function', 'case', 'default', 'this']
+  for (const w of words) same(`return { ${w}: 1 }`), same(`return { a: 0, ${w} : 1, b: 2 }.${w}`), same(`return { a: 0, ${w}\n: 1 }`)
+  const each = body => `for (const x of (function* () { ${body} })()) log(x)`
+  // printed, the name and the operator are one: the tree tells them
+  is(parse('a ? yield : b'), ['?', 'a', ['yield'], 'b'])
+  is(parse('switch (x) { case yield: b }'), ['switch', 'x', ['case', ['yield'], 'b']])
+  is(parse('({ yield: a ? yield : b })'), ['()', ['{}', [':', 'yield', ['?', 'a', ['yield'], 'b']]]])
+  is(parse('a ? undefined : b'), ['?', 'a', parse('undefined'), 'b'])
+  same(each('log(c ? yield : 2)'))
+  same(each('log(n ? 1 : c ? yield : 2)'))
+  same(each('return { a: c ? yield : 2 }'))
+  same(each('switch (undefined) { case yield: log(1) }'))
+  same('return typeof (c ? this : 1)')
+  same('return [c ? undefined : 1, c ? null : 1, c ? true : 1]')
+})
+
+test('syntax: let is a name in a for head before `in`', () => {
+  same('var let = "z"; for (let in o) log(let)')
+  same('for (let of of xs) log(of)')
+  same('for (let of in o) log(of)')
+  refused('for (let of xs) x')
+})

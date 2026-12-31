@@ -1,15 +1,14 @@
 // Loops: while, do-while, for, for await, break, continue, return - parse half
-import { expr, skip, parse, word, keyword, parens, idx, next, seek, loc, err, until } from '../parse.js';
-import { body, follows } from './if.js';
+import { expr, skip, parse, word, keyword, parens, idx, cur, next, seek, loc, err, until, within } from '../parse.js';
+import { body, follows, ends } from './if.js';
 
-const STATEMENT = 5, SEQ = 10, CPAREN = 41, CBRACE = 125, SEMI = 59;
+const STATEMENT = 5, SEQ = 10, CPAREN = 41, SEMI = 59;
 
 // (init; test; step), an empty slot null, (x in o) or (x of xs). The head's own `in` ends what stands before it:
 // `for (var x = 1 in o)` walks `o` (the grammar's [~In], Annex B.3.5). `of` takes one expression, a comma ends it;
 // outside a head it is a name: `a⏎of[0] = 1` is two statements.
 const slot = () => expr(STATEMENT) ?? null;
-const forHead = () => {
-  skip(), parse.enter?.(0, CPAREN);
+const forHead = () => (skip(), within(CPAREN, () => {
   let head = until(() => word('in'), slot), at;
   parse.space(), at = idx;
   if (word('in')) head ?? err(), skip(2), head = loc(['in', head, slot() ?? err()], at);
@@ -18,9 +17,8 @@ const forHead = () => {
     head = [';', head];
     while (parse.space() === SEMI) loc(head), skip(), head.push(slot());
   }
-  parse.space() === CPAREN || err('Unclosed ('), skip(), parse.exit?.(0, CPAREN);
   return head;
-};
+}));
 
 keyword('while', STATEMENT + 1, () => (parse.space(), ['while', parens(), body()]));
 // A body's `;` stands before its `while` (`do x++; while (c)`), and the test's `)` ends
@@ -40,32 +38,11 @@ keyword('for', STATEMENT + 1, () => {
   return ['for', forHead(), body()];
 });
 
-keyword('break', STATEMENT + 1, () => {
-  parse.asi && (parse.newline = false);
-  const from = idx;
-  const c = parse.space();
-  if (!c || c === CBRACE || c === SEMI || parse.newline) return ['break'];
-  const label = next(parse.id);
-  if (!label) return ['break'];
-  const cc = parse.space();
-  if (!cc || cc === CBRACE || cc === SEMI || parse.newline) return ['break', label];
-  seek(from);
-  return ['break'];
-});
-keyword('continue', STATEMENT + 1, () => {
-  parse.asi && (parse.newline = false);
-  const from = idx;
-  const c = parse.space();
-  if (!c || c === CBRACE || c === SEMI || parse.newline) return ['continue'];
-  const label = next(parse.id);
-  if (!label) return ['continue'];
-  const cc = parse.space();
-  if (!cc || cc === CBRACE || cc === SEMI || parse.newline) return ['continue', label];
-  seek(from);
-  return ['continue'];
-});
-keyword('return', STATEMENT + 1, () => {
-  parse.asi && (parse.newline = false);
-  const c = parse.space();
-  return !c || c === CBRACE || c === SEMI || parse.newline ? ['return'] : ['return', expr(STATEMENT)];
-});
+// `break`, `continue` and `return` end with their line, what they take begins on it
+const jump = (w, read) => keyword(w, STATEMENT + 1, a => !ends() && (a = read()) ? [w, a] : [w]);
+// a label is the last of its statement: `break else` has none
+const label = (from = idx, name = next(parse.id)) =>
+  ends() || !cur[idx] || cur[idx] === ';' || cur[idx] === '}' ? name : void seek(from);
+jump('break', label);
+jump('continue', label);
+jump('return', () => expr(STATEMENT));

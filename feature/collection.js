@@ -5,12 +5,14 @@
  * {a: 1, b: 2}
  * {a, b} (shorthand)
  */
-import { group, binary, parse, peek } from '../parse.js';
+import { group, binary, parse, peek, idx, cur, next, lookup } from '../parse.js';
 
-const ASSIGN = 20, TOKEN = 200;
+const SEQ = 10, ASSIGN = 20, TOKEN = 200, NINE = 57, COLON = 58;
 
-// Allow {keyword: value} - prevent keyword match before colon
-parse.prop = pos => peek(pos) !== 58;
+// {keyword: value}: a word before `:` is a key where an item begins, not in an operand: `a ? yield : b`
+const step = parse.step;
+const isKey = (i = idx) => { while (parse.id(cur.charCodeAt(i))) i++; return peek(i) === COLON; };
+parse.step = (a, p, cc, expr) => !a && p <= SEQ && cc > NINE && lookup[cc] && parse.id(cc) && isKey() ? next(parse.id) : step(a, p, cc, expr);
 
 // [a,b,c]
 group('[]', TOKEN);

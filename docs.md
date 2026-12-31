@@ -333,6 +333,35 @@ keyword('let', 200, () => {
 // let x = (a in b) in c → ['let', ['=', 'x', ['()', ['in', 'a', 'b']]], 'c']
 ```
 
+### `within(end, read)`
+
+What a bracket encloses, where one `expr(prec, end)` is not enough. `read` begins past the opening bracket, `end` is the code of the closing one.
+
+```js
+import { token, within, until, expr, word, skip } from 'subscript'
+
+// Python: [x * 2 for x in xs]
+token('[', 200, left => !left && within(93, () => {
+  const item = until(() => word('for'), () => expr())
+  skip(3)  // skip 'for'
+  const name = until(() => word('in'), () => expr())
+  skip(2)  // skip 'in'
+  return ['for', name, expr(), item]
+}))
+// → ['for', 'x', 'xs', ['*', 'x', [, 2]]]
+```
+
+### `eol()`
+
+Goes to the next token: is it on a new line?
+
+```js
+import { keyword, eol, expr } from 'subscript'
+
+// Ruby: puts, or puts x on one line
+keyword('puts', 5, () => eol() ? ['puts'] : ['puts', expr(5)])
+```
+
 > [!NOTE]
 > When extending operators that share a prefix (like `=`, `==`, `===`), **import shorter operators first** so longer ones are checked first in the token chain.
 > This applies to: `=`/`==`/`===`, `!`/`!=`/`!==`, `|`/`||`, `&`/`&&`, etc.

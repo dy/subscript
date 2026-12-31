@@ -1,5 +1,5 @@
 // If/else statement - parse half. else consumed internally.
-import { parse, skip, expr, err, keyword, parens, word, idx, seek } from '../parse.js';
+import { parse, skip, expr, err, keyword, parens, word, idx, seek, eol } from '../parse.js';
 
 const STATEMENT = 5, SEMI = 59;
 
@@ -23,6 +23,9 @@ export const follows = (w, from = idx) => {
   if (word(w)) return skip(w.length), parse.semi = false, true;
   return seek(from), false;
 };
+
+// ends() - does a line break end the statement here (asi.js)? The one before its keyword is spent: `a⏎return b c`
+export const ends = () => (parse.newline = false, eol()) && !!parse.asi;
 
 // if (cond) body [else body] - self-contained
 keyword('if', STATEMENT + 1, () => {

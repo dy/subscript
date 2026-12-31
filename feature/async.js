@@ -1,5 +1,5 @@
 // Async/await/yield: async function, async arrow, await, yield expressions - parse half
-import { parse, unary, expr, skip, seek, keyword, cur, idx, word, peek } from '../parse.js';
+import { parse, unary, expr, skip, seek, keyword, cur, idx, word, peek, eol } from '../parse.js';
 
 const TOKEN = 200, ACCESS = 170, PREFIX = 140, ASSIGN = 20, OPAREN = 40;
 
@@ -11,17 +11,14 @@ unary('await', PREFIX);
 // Restricted production: a LineTerminator after `yield` ends it (yields
 // undefined; the next line is its own statement) — the operand never spans.
 // The operand is an AssignmentExpression: a conditional, an assignment, an arrow.
-const LF = 10, CR = 13;
-const nlAhead = (i) => { let c; while ((c = cur.charCodeAt(i)) <= 32) { if (c === LF || c === CR) return true; i++ } return false };
-keyword('yield', PREFIX, () => {
-  if (nlAhead(idx)) return ['yield'];
-  parse.space();
+keyword('yield', PREFIX, a => {
+  if (eol()) return ['yield'];
   if (cur[idx] === '*') {
     skip();
     parse.space();
     return ['yield*', expr(ASSIGN - .5)];
   }
-  return ['yield', expr(ASSIGN - .5)];
+  return (a = expr(ASSIGN - .5)) ? ['yield', a] : ['yield'];
 });
 
 // async function name() {} → ['async', ['function', name, params, body]]
@@ -32,8 +29,7 @@ keyword('yield', PREFIX, () => {
 // Restricted production: a LineTerminator after `async` makes it an identifier.
 // TOKEN, like the other member-position prefixes, so it fires inside `static`.
 keyword('async', TOKEN, () => {
-  if (nlAhead(idx)) return;
-  parse.space();
+  if (eol()) return;
   if (word('function')) return ['async', expr(ACCESS)]; // a call after it is the async function's
   // member head: key, #key, [key], "key", or a whole *g() {} method
   const from = idx, newline = parse.newline, semi = parse.semi;

@@ -573,6 +573,8 @@ test('jessie: for-in/of head re-association', () => {
   is(parse('for (let of = 1;;) y'), ['for', [';', ['let', ['=', 'of', [, 1]]], null, null], 'y'])
   // the registry keeps membership's own precedence, which ASI tells statements by
   is(prec.in, prec['<'])
+  // an operator's level is not that of what else begins with it: a regex, a sign, a generator, a method's body
+  is([prec['/'], prec['*'], prec['+'], prec['-']], [prec['%'], prec['%'], prec['-'], 110])
   // decl capture: the declaration stays on the iteration variable
   is(parse('for (let x of a = xs) y'), ['for', ['of', ['let', 'x'], ['=', 'a', 'xs']], 'y'])
   is(parse('for (const x in a = xs) y'), ['for', ['in', ['const', 'x'], ['=', 'a', 'xs']], 'y'])

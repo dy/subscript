@@ -1,6 +1,6 @@
 // Switch/case/default - parse half
 // AST: ['switch', val, ['case', test, body], ['default', body], ...]
-import { parse, expr, skip, keyword, parens, idx, err, seek, word } from '../parse.js';
+import { parse, expr, skip, keyword, parens, err, word, within } from '../parse.js';
 
 const STATEMENT = 5, ASSIGN = 20, COMMA = 44, COLON = 58, SEMI = 59, CBRACE = 125;
 
@@ -26,30 +26,19 @@ const caseTest = (a = expr(ASSIGN - .5)) => {
   return a;
 };
 
-// switchBody() - parse case/default statements
-const switchBody = () => {
-  parse.space() === 123 || err('Expected {'); skip();
-  parse.enter?.(STATEMENT, CBRACE);
+// clauses() - each `case` and `default` with its statements
+const clauses = () => {
   const cases = [];
   while (parse.space() !== CBRACE) {
-    if (word('case')) {
-      seek(idx + 4); parse.space();
-      parse.semi = false;
-      const test = caseTest();
-      parse.space() === COLON && skip();
-      cases.push(['case', test, caseBody()]);
-    } else if (word('default')) {
-      seek(idx + 7); parse.space() === COLON && skip();
-      cases.push(['default', caseBody()]);
-    } else err('Expected case or default');
+    const node = word('case') ? (skip(4), parse.semi = false, ['case', caseTest()]) :
+      word('default') ? (skip(7), ['default']) : err('Expected case or default');
+    parse.space() === COLON && skip();
+    cases.push([...node, caseBody()]);
   }
-  skip();
-  // switchBody consumes its `{` and `}` by hand (expr() never sees them), so fire the
-  // hooks expr() would have fired — ASI marks the implicit newline,
-  // letting `switch (x) {…} return y` chain like every other block statement.
-  parse.exit?.(0, CBRACE);
   return cases;
 };
 
 // switch (x) { ... }
-keyword('switch', STATEMENT + 1, () => parse.space() === 40 && ['switch', parens(), ...switchBody()]);
+keyword('switch', STATEMENT + 1, a => parse.space() === 40 && (
+  a = parens(), parse.space() === 123 || err('Expected {'), skip(),
+  ['switch', a, ...within(CBRACE, clauses, STATEMENT)]));

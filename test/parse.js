@@ -367,6 +367,7 @@ test.fork('parse: a delimiter that is an operator elsewhere', { data: new URL('.
   is(parse('let x = a in b'), ['let', ['=', 'x', 'a'], 'b'])
   is(parse('let x = a || b + c in d in e'), ['let', ['=', 'x', ['||', 'a', ['+', 'b', 'c']]], ['in', 'd', 'e']], 'at any depth of the expression')
   is(parse('let x = (a in b) in c'), ['let', ['=', 'x', ['()', ['in', 'a', 'b']]], 'c'], 'not in brackets')
+  is(parse('let x = (a) || b in c'), ['let', ['=', 'x', ['||', ['()', 'a'], 'b']], 'c'], 'after brackets it ends again')
   is(parse('let x = f(a in b)[c in d] in e')[1][2], ['[]', ['()', 'f', ['in', 'a', 'b']], ['in', 'c', 'd']])
   is(parse('let x = let y = a in b in c'), ['let', ['=', 'x', ['let', ['=', 'y', 'a'], 'b']], 'c'], 'one in another')
   is(parse('let x = begin a in b end in c'), ['let', ['=', 'x', ['in', 'a', 'b']], 'c'], 'the nearest delimiter is the one')
@@ -377,6 +378,54 @@ test.fork('parse: a delimiter that is an operator elsewhere', { data: new URL('.
   throws(() => parse('let x = a +'))
   throws(() => parse('let x = (a in b'))
   is(parse('a in b'), ['in', 'a', 'b'])
+})
+
+// Python's comprehension and Ruby's `puts`: a bracket read by hand, and a line's end
+test.fork('parse: a bracket of several parts, a line that ends', { data: new URL('../', import.meta.url).href }, async ({ is, throws }, root) => {
+  const { parse, binary, token, keyword, expr, skip, word, until, within, eol } = await import(root + 'subscript.js')
+  await import(root + 'feature/comment.js')
+  const till = w => { const x = until(() => word(w), () => expr()); return word(w) ? (skip(w.length), x) : (() => { throw SyntaxError('Expected ' + w) })() }
+  binary('in', 90)
+  token('[', 200, left => !left && within(93, () => { const item = till('for'); return ['for', till('in'), expr(), item] }))
+  is(parse('[x * 2 for x in xs]'), ['for', 'x', 'xs', ['*', 'x', [, 2]]])
+  is(parse('[ x\nfor x\nin xs ]'), ['for', 'x', 'xs', 'x'])
+  is(parse('[x for x in xs][y]'), ['[]', ['for', 'x', 'xs', 'x'], 'y'], 'goes on after it')
+  is(parse('[[y for y in x] for x in xs]'), ['for', 'x', 'xs', ['for', 'y', 'x', 'y']])
+  is(parse('[x for x in a in b]'), ['for', 'x', ['in', 'a', 'b'], 'x'])
+  throws(() => parse('[x for x in xs'), /Unclosed \[ at 1:15/)
+  throws(() => parse('[x for x in xs)'), /Unclosed \[ at 1:15/)
+  throws(() => parse('[]'), /Expected for/)
+  // no delimiter around ends it
+  keyword('let', 200, () => ['let', till('in'), expr(5)])
+  is(parse('let y = [x in z for x in xs in b] in c'), ['let', ['=', 'y', ['for', 'x', ['in', 'xs', 'b'], ['in', 'x', 'z']]], 'c'])
+  is(parse('a in b'), ['in', 'a', 'b'], 'nor does it leave its own')
+
+  keyword('puts', 5, () => eol() ? ['puts'] : ['puts', expr(5)])
+  is(parse('puts x'), ['puts', 'x'])
+  is(parse('puts /* c */ x'), ['puts', 'x'])
+  for (const gap of ['\n', '\r\n', '\r', ' // c\n', ' /* c\n */ ']) is(parse(`puts${gap}; x`), [';', ['puts'], 'x'], JSON.stringify(gap))
+  is(parse('puts\n'), ['puts'])
+})
+
+// a line's end is the end of a statement only where the dialect has it so (asi.js)
+test.fork('parse: return over a line break, without ASI', { data: new URL('../', import.meta.url).href }, async ({ is }, root) => {
+  const { parse } = await import(root + 'subscript.js')
+  await import(root + 'feature/loop.js')
+  await import(root + 'feature/try.js')
+  is(parse('return\nx'), ['return', 'x'])
+  is(parse('break\nL'), ['break', 'L'])
+  is(parse('throw\nx'), ['throw', 'x'])
+  is(parse('return'), ['return'])
+  is(parse('return; x'), [';', ['return'], 'x'])
+})
+
+// a statement's brackets are read by hand too
+test.fork('parse: a delimiter around for and switch', { data: new URL('../', import.meta.url).href }, async ({ is }, root) => {
+  const { parse, keyword, expr, skip, word, until } = await import(root + 'jessie.js')
+  keyword('begin', 200, () => { const x = until(() => word('end'), () => expr()); return skip(3), ['begin', x] })
+  is(parse('begin switch (a) { case end: b } end'), ['begin', ['switch', 'a', ['case', 'end', 'b']]])
+  is(parse('begin for (end; a; b) c end'), ['begin', ['for', [';', 'end', 'a', 'b'], 'c']])
+  is(parse('begin for (x of end) c end'), ['begin', ['for', ['of', 'x', 'end'], 'c']])
 })
 
 test('parse: ternary', t => {

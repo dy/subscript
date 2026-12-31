@@ -6,19 +6,10 @@
  *   { *g() { body } }            → ['{}', [':', 'g', ['function*', null, params, body]]]
  *   { m(p) { body } }            → ['{}', [':', 'm', ['function', null, params, body]]]
  */
-import { token, expr, skip, next, parse, cur, idx, prec, seek } from '../parse.js';
+import { token, expr, skip, next, parse, cur, idx, eol } from '../parse.js';
 
 const BODY = 4.5 /* as block() of if.js */, ASSIGN = 20, TOKEN = 200;
-const LF = 10, CR = 13;
 const DQUOTE = 34, HASH = 35, SQUOTE = 39, OPAREN = 40, CPAREN = 41, PERIOD = 46, _0 = 48, _9 = 57, OBRACKET = 91, OBRACE = 123, CBRACE = 125;
-
-const hasLineTerminator = (from, to) => {
-  while (from < to) {
-    const c = cur.charCodeAt(from++);
-    if (c === LF || c === CR) return true;
-  }
-  return false;
-};
 
 // A member's name: an identifier, or the literal, `#private` or `[computed]` key it is, a number by its value as in
 // a method and a field: `get 0x10() {}` is named 16.
@@ -43,9 +34,7 @@ const speculate = handler => a => {
 // Returns false (not undefined) to signal "fall through without setting reserved"
 const accessor = (kind) => a => {
   if (a) return; // not prefix
-  const from = idx;
-  parse.space();
-  if (parse.semi || hasLineTerminator(from, idx)) return false;
+  if (eol()) return false;
   const name = propertyKey();
   if (!name) return false; // no property name = not accessor (e.g. `{ get: 1 }`)
   parse.space();
@@ -68,15 +57,12 @@ token('set', TOKEN, speculate(accessor('set')));
 // Prefix-only: infix `*` falls through to multiplication. Registered at TOKEN
 // so it fires inside `static`'s operand; prefix `*` is never valid JS outside
 // member position, so the wide precedence can't misparse.
-// token() re-registration would clobber prec['*'] (multiplication) in the
-// introspection registry (asi.js reads it) — save/restore.
 // A param list is method-shaped when every item could bind: identifier,
 // default, rest, or destructuring pattern — `(1)`, `(a+b)` are expressions.
 const paramish = n => n == null || typeof n === 'string' ||
   (Array.isArray(n) && (n[0] === ',' ? n.slice(1).every(paramish) :
     n[0] === '=' ? typeof n[1] === 'string' || paramish(n[1]) :
     n[0] === '...' || n[0] === '{}' || n[0] === '[]'));
-const multPrec = prec['*'];
 // `key(params) { body }` after the `*`, or nothing where that shape is not there
 const generator = (member, name, params) => {
   parse.space();
@@ -99,7 +85,6 @@ token('*', TOKEN, speculate(a => !a && (generator() || false)));
 const isMember = n => typeof n === 'string' || n != null && (n[0] === ':' || n[0] === 'get' || n[0] === 'set' || n[0] === 'static');
 token('*', ASSIGN - 1, speculate((a, node) =>
   a && parse.newline && isMember(a[0] === ';' ? a.at(-1) : a) && (node = generator(true)) && (a[0] === ';' ? (a.push(node), a) : [';', a, node])));
-prec['*'] = multPrec;
 
 // Method shorthand: { foo() {} } / { async foo() {} } / class { static foo() {} }
 //   → [':', key, ['function', null, params, body]]   (≡ foo: function () {})
@@ -110,7 +95,6 @@ prec['*'] = multPrec;
 // The head `key(params)` is the call the `(` rule has read; the body after it
 // makes it a method. (Reading the params here and declining without a body left
 // the call rule to read them again: 2^depth for nested calls.)
-const bracePrec = prec['{'];
 token('{', ASSIGN - 1, a => {
   if (a?.[0] !== '()' || a.length < 3) return;
   // ['static', key] from unary('static'): unwrap, re-wrap the resulting method node.
@@ -125,4 +109,3 @@ token('{', ASSIGN - 1, a => {
   const node = [':', key, value];
   return wrap ? [wrap, node] : node;
 });
-prec['{'] = bracePrec;
