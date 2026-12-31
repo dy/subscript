@@ -19,17 +19,18 @@ const propertyKey = () => isKey(cur.charCodeAt(idx)) ? expr(TOKEN - .5) : next(p
 
 const isMethodKey = a =>
   typeof a === 'string' ||
-  (Array.isArray(a) && (a[0] === undefined || a[0] === '[]'));
+  (Array.isArray(a) && a.length < 3 && (a[0] === undefined || a[0] === '[]')); // `[k]`, not `a[k]`
 
 // Shared parser for get/set — returns false if not valid accessor pattern (falls through to identifier)
 // Returns false (not undefined) to signal "fall through without setting reserved"
-const accessor = (kind) => (a, end = idx) => {
+const accessor = (kind) => (a, end = idx, at) => {
   if (a) return; // not prefix
   if (eol() && (parse.member !== end || parse.semi === idx)) return false; // a line break ends a statement, no member; a `;` both
+  at = idx;
   const name = propertyKey();
   if (!name) return false; // no property name = not accessor (e.g. `{ get: 1 }`)
   parse.space();
-  if (cur.charCodeAt(idx) !== OPAREN) return false; // not followed by ( = not accessor
+  if (cur.charCodeAt(idx) !== OPAREN) return parse.member = at, false; // not followed by ( = not accessor, nor two fields
   skip();
   const params = expr(0, CPAREN);
   parse.space();
@@ -48,35 +49,17 @@ token('set', TOKEN, accessor('set'));
 // Prefix-only: infix `*` falls through to multiplication. Registered at TOKEN
 // so it fires inside `static`'s operand; prefix `*` is never valid JS outside
 // member position, so the wide precedence can't misparse.
-// A param list is method-shaped when every item could bind: identifier,
-// default, rest, or destructuring pattern — `(1)`, `(a+b)` are expressions.
-const paramish = n => n == null || typeof n === 'string' ||
-  (Array.isArray(n) && (n[0] === ',' ? n.slice(1).every(paramish) :
-    n[0] === '=' ? typeof n[1] === 'string' || paramish(n[1]) :
-    n[0] === '...' || n[0] === '{}' || n[0] === '[]'));
 // `key(params) { body }` after the `*`, or nothing where that shape is not there
-const generator = (member, name, params) => {
+const generator = (name, params) => {
   parse.space();
   if (!(name = propertyKey()) || parse.space() !== OPAREN) return;
   skip();
   params = expr(0, CPAREN) || null;
-  if (member && !paramish(params) || parse.space() !== OBRACE) return;
+  if (parse.space() !== OBRACE) return;
   skip();
   return [':', name, ['function*', null, params, expr(BODY, CBRACE) || null]];
 };
-token('*', TOKEN, a => !a && (generator() || false));
-// Infix `*` is multiplication — EXCEPT at a member boundary: class bodies
-// have no separators, so `ctor() {} *g() {}` reaches here with the previous
-// member as `a` (ASI can't split on `*`: `x \n * y` must stay a product).
-// Only a member or a bare field before it, a newline/block boundary before the
-// `*` (at idx - 1), the full
-// method shape and a bindable param list read as a new member, joined the way
-// asi() would join it. Below ASSIGN - 1 only, where a member stands: inside an
-// operand (`x = y⏎*g()`, `static {}⏎*g() {}`) the `*` is the product's, or the
-// next member's.
-const isMember = n => typeof n === 'string' || n != null && (n[0] === ':' || n[0] === 'get' || n[0] === 'set' || n[0] === 'static');
-token('*', ASSIGN - 1, (a, node) =>
-  a && parse.newline === idx - 1 && isMember(a[0] === ';' ? a.at(-1) : a) && (node = generator(true)) && (a[0] === ';' ? (a.push(node), a) : [';', a, node]));
+token('*', TOKEN, a => !a && (generator() || false)); // after another member, asi.js parts them
 
 // Method shorthand: { foo() {} } / { async foo() {} } / class { static foo() {} }
 //   → [':', key, ['function', null, params, body]]   (≡ foo: function () {})

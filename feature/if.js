@@ -3,7 +3,7 @@ import { parse, skip, expr, err, keyword, parens, word, idx, seek, eol } from '.
 
 const STATEMENT = 5, SEMI = 59;
 
-// block() - parse required { body }: statements, or members at 0 (asi.js tells them so)
+// block() - parse required { body }: statements, or a class's members at 1 (asi.js tells them so)
 export const block = (p = STATEMENT - .5) =>
   (parse.space() === 123 || err('Expected {'), skip(), expr(p, 125) || null);
 

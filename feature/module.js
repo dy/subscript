@@ -8,9 +8,9 @@
  *   export { a } from './x'      → ['export', ['from', ['{}', ...], path]]
  *   export const x = 1           → ['export', decl]
  */
-import { parse, token, expr, keyword, lookup, skip, word, peek } from '../parse.js';
+import { parse, token, expr, keyword, lookup, skip, word, peek, idx } from '../parse.js';
 
-const STATEMENT = 5, SEQ = 10, ACCESS = 170, TOKEN = 200, STAR = 42, DQUOTE = 34, QUOTE = 39;
+const STATEMENT = 5, SEQ = 10, ACCESS = 170, NAME = 199 /* as var.js's */, STAR = 42, DQUOTE = 34, QUOTE = 39;
 
 // A module path is a string literal; an alias starts as a name or a string does.
 const path = (c = peek()) => c === DQUOTE || c === QUOTE;
@@ -20,8 +20,11 @@ const alias = (c = peek()) => path(c) || parse.id(c);
 const prevStar = lookup[STAR];
 lookup[STAR] = (a, prec) => !a ? (skip(), '*') : prevStar?.(a, prec);
 
+// source() - a module's path. It ends its statement with its line: `import 'c'⏎-y` is two (asi.js)
+const source = (a = expr(NAME)) => (parse.newline === idx && (parse.semi = idx), a);
+
 // 'from' as contextual binary - only after import-like LHS (not = or ,) and before a path, false elsewhere for identifier fallback
-token('from', SEQ + 1, a => !a ? false : a[0] !== '=' && a[0] !== ',' && path() && (parse.space(), ['from', a, expr(SEQ + 1)]));
+token('from', SEQ + 1, a => !a ? false : a[0] !== '=' && a[0] !== ',' && path() && ['from', a, source()]);
 
 // 'as' for aliasing: * as X, { a as b }. False elsewhere for identifier fallback
 token('as', SEQ + 2, a => !a ? false : alias() && (parse.space(), ['as', a, expr(SEQ + 2)]));
@@ -29,7 +32,7 @@ token('as', SEQ + 2, a => !a ? false : alias() && (parse.space(), ['as', a, expr
 // import: prefix that parses specifiers + from + path
 // import.meta returns ['import.meta']
 keyword('import', STATEMENT, () => (
-  word('.meta') ? (skip(5), ['import.meta']) : ['import', expr(SEQ)]
+  word('.meta') ? (skip(5), ['import.meta']) : ['import', path() ? source() : expr(SEQ)]
 ));
 
 // export: prefix for declarations or re-exports (use STATEMENT to capture const/let/function).
@@ -44,5 +47,5 @@ keyword('export', STATEMENT, a => (
   parse.space(),
   word('default')
     ? (skip(7), ['export', ['default', decl()]])
-    : ['export', peek() !== 123 ? expr(STATEMENT + .5) : (a = expr(TOKEN - .5), parse.space(), word('from')) ? expr(SEQ, 0, a) : a]
+    : ['export', peek() !== 123 ? expr(STATEMENT + .5) : (a = expr(NAME), parse.space(), word('from')) ? expr(SEQ, 0, a) : a]
 ));

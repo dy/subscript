@@ -33,9 +33,9 @@ keyword('class', TOKEN, () => {
     parse.space();
   } else {
     parse.space();
-    if (!word('extends')) return ['class', name, null, block(0)];
+    if (!word('extends')) return ['class', name, null, block(1)];
     skip(7); // skip 'extends'
     parse.space();
   }
-  return ['class', name, expr(HERITAGE), block(0)];
+  return ['class', name, expr(HERITAGE), block(1)];
 });

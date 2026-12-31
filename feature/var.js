@@ -12,7 +12,7 @@
  */
 import { expr, keyword, seek, idx, next, parse, cur, skip } from '../parse.js';
 
-const STATEMENT = 5, SEQ = 10, TOKEN = 200, COMMA = 44, EQ = 61;
+const STATEMENT = 5, SEQ = 10, NAME = 199 /* a `{` at TOKEN - .5 is an arrow's body */, COMMA = 44, EQ = 61;
 
 // A declarator is a binding, a name or a pattern, and its `=`. What follows is not its own:
 // the next one after a comma, a for head's `in`/`of` (loop.js), or the next statement
@@ -20,7 +20,7 @@ const STATEMENT = 5, SEQ = 10, TOKEN = 200, COMMA = 44, EQ = 61;
 // bare `let`, `for (let in o)`, etc.).
 const decl = kw => {
   const node = [kw];
-  for (let a; (a = expr(TOKEN - .5)) != null; skip()) {
+  for (let a; (a = expr(NAME)) != null; skip()) {
     const c = parse.space();
     node.push(c === EQ ? expr(SEQ, 0, a) : a);
     if (parse.space() !== COMMA) break;

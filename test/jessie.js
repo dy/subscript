@@ -784,6 +784,9 @@ test('jessie: ASI custom precedence', async () => {
   parse.asi = null
   await import('../feature/asi.js?v=high')
   is(parse('a + b\nc'), ['+', 'a', [';', 'b', 'c']], 'ASI inside + rhs')
+  is(parse('f(a\nb)'), ['()', 'f', [';', 'a', 'b']], 'ASI inside brackets')
+  is(parse('[a, b\nc]'), ['[]', [',', 'a', [';', 'b', 'c']]])
+  is(parse('`${a\nb}`'), ['`', [, ''], [';', 'a', 'b'], [, '']])
 
   // Restore default
   delete prec.asi

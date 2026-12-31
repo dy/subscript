@@ -1,20 +1,13 @@
 // Switch/case/default - parse half
 // AST: ['switch', val, ['case', test, body], ['default', body], ...]
-import { parse, expr, skip, keyword, parens, err, word, within } from '../parse.js';
+import { parse, expr, skip, keyword, parens, err, word, within, until } from '../parse.js';
 
-const STATEMENT = 5, ASSIGN = 20, COMMA = 44, COLON = 58, SEMI = 59, CBRACE = 125;
+const STATEMENT = 5, ASSIGN = 20, COMMA = 44, COLON = 58, CBRACE = 125;
 
-// caseBody() - parse statements until next case/default/}. The `;` that ended the line
-// before one is spent (asi.js): it would end this one at its first token.
-const caseBody = (c) => {
-  const stmts = [];
-  while ((c = parse.space()) !== CBRACE && !word('case') && !word('default')) {
-    if (c === SEMI) { skip(); continue; }
-    parse.semi = -1;
-    stmts.push(expr(STATEMENT + .5) || err());
-  }
-  return stmts.length > 1 ? [';', ...stmts] : stmts[0] || null;
-};
+// caseBody() - statements as a block's, up to the next case, default or }, with no empty ones
+const last = c => (c === 99 || c === 100) && (word('case') || word('default'));
+const caseBody = (b = until(last, () => expr(STATEMENT - .5))) =>
+  b?.[0] !== ';' ? b ?? null : (b = b.filter(n => n != null)).length > 2 ? b : b[1] ?? null;
 
 // caseTest() - an expression, commas and all, that stops short of the case's `:`
 const caseTest = (a = expr(ASSIGN - .5)) => {

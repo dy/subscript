@@ -254,7 +254,7 @@ test('syntax: a line break parts the two tokens it is between, no later ones', (
 })
 
 test('syntax: a parse leaves nothing to the next one, read or refused', () => {
-  for (const src of ['', '\n', ';\n', 'a', 'a;\n', 'a;\n(', '{ a;\n', '{ a }', 'x = {}\n)'])
+  for (const src of ['', '\n', ';\n', 'a', 'a;\n', 'a;\n(', '{ a;\n', '{ a }', 'x = {}\n)', 'x = { a\nb }', '[a\nb]', 'class A { get\nx }', 'switch (a) { case 1: a;\nb c }'])
     for (let twice = 0; twice < 2; twice++) {
       takes(parse, src)
       refused('c n'), takes(parse, src)
@@ -301,6 +301,10 @@ test('syntax: a line break after `get` and `set` ends a statement, not a member'
           is(parse(`class A { static ${m} }`)[3], ['static', node], m)
           is(parse(`x = { a, ${m}, b }`)[2][1], [',', 'a', node, 'b'], m)
         }
+  // without a `(` they are no two fields
+  for (const src of ['get\nx', 'get\nx = 1', 'set\nx;', "get\n'x'", 'get\n[c]', 'get\nget', 'static get\nx', 'a\nget\nx', 'get // c\nx']) refused(`class A { ${src} }`)
+  for (const src of ['get;\nx', 'get\n;x', 'get\n= 1', 'get = 1\nx', 'a = c\nget', 'x\nget', 'static\nx', 'async\nx']) same(`class A { ${src} }`)
+  for (const src of ['get as b', 'get\nas b', 'a, set as b']) is(parse(`import { ${src} } from 'c'`)[0], 'import', src)
   // a `;` does end it, and there is a field of that name
   same('class A { get;\nx() {} }')
   is(parse('class A { get;\nx() {} }')[3][1], 'get')
@@ -328,6 +332,59 @@ test('syntax: a string and a regex end on their line', () => {
   throws(() => parse("f('a\n', b)"), /Bad string at 1:5/)
   throws(() => parse('x = /a\n/'), /Unterminated regex at 1:7/)
   for (const src of ["'", "'a", "'\\", "'\n", '/a', '/a\\', '/[', '/a\\\n']) refused('return ' + src)
+})
+
+test('syntax: a comma parts what brackets hold, no line break and no `;`', () => {
+  const members = ['a', 'a: 1', 'a: {}', 'a: () => {}', 'a() {}', 'get a() {}', '*a() {}', 'async a() {}', '[c]: 1', '[c]() {}', "'a'() {}", '...o']
+  for (const m of members) for (const next of ['b: 1', 'b() {}', '*b() {}', 'get b() {}', '[c]() {}'])  {
+    for (const gap of [' ', '\n', ';', ';\n', ' // c\n']) {
+      if (/^(a: 1|...o|a)$/.test(m) && next[0] === '*' && !/;/.test(gap)) continue // a product
+      refused(`var a; return { ${m}${gap}${next} }`)
+    }
+    for (const gap of [',', ',\n', '\n,', ' // c\n, ']) same(`var a = 1; return Object.keys({ ${m}${gap}${next} })`)
+  }
+  for (const head of [p => `var ${p} = o`, p => `(${p} = o)`, p => `function f(${p}) {}`, p => `(${p}) => {}`, p => `for (const ${p} of xs) {}`])
+    refused(head('{ a\nb }')), refused(head('{ a; b }')), same(head('{ a,\nb\n}'))
+  for (const list of [x => `return [${x}]`, x => `return (${x})`, x => `log(${x})`, x => `return o[${x}]`, x => `if (${x}) log(1)`, x => 'return `${' + x + '}`']) {
+    for (const x of ['c\nn', 'c;n', 'c;\nn', 'c\n++c', 'c++\nn', '{}\nn', ';']) refused(list(x))
+    for (const x of ['\nc\n', 'xs\n[1]', 'n && 1\n(c)', 'c\n+ c', 'c\n, n', '(() => { c\nn })()']) same(list(x))
+  }
+  for (const src of ["import { a\nb } from 'c'", 'export { a\nb }', 'export { a; b }']) throws(() => parse(src), SyntaxError, src)
+  // so in an object the next line goes on: it is an index there
+  same('return { a: xs\n[1] }.a')
+  is(parse('x = { a: b\n[c] }')[2][1], [':', 'a', ['[]', 'b', 'c']])
+  refused('return { c\n[c]() {} }') // no method named `c[c]`
+  // a class has fields
+  same('class A { a\nb\n*g() {}\n[c]\n*h() {} static x\n*i() {} }')
+  is(parse('class A { a\n*g() {} }')[3], [';', 'a', [':', 'g', ['function*', null, null, null]]])
+  same('class A { a = () => {}\n*g() {} }')
+  same('class A { get\n*g() {} in }') // `in` is tried as an operator first
+  for (const src of ['class A { a *g() {} }', 'class A { a = n\n*g() {} }', 'c\n*g() {}', 'class A { a b }']) refused(src)
+})
+
+test('syntax: two statements have a `;`, a line break or a `}` between them', () => {
+  const lists = [x => x, x => `{ ${x} }`, x => `(() => { ${x} })()`, x => `switch (1) { case 1: ${x} }`, x => `switch (1) { default: ${x}\ncase 2: }`, x => `for (const y of [1]) { ${x} }`]
+  for (const list of lists) {
+    for (const src of ['log(1) log(2)', 'c n', 'let x = 1 log(x)', 'var x = {} log(x)', 'x => {} c', 'debugger (c)', 'debugger -c', 'if (n) c n', 'throw c n']) refused(list(src))
+    for (const src of ['log(1)\nlog(2)', 'log(1); log(2);', 'log(1);\nlog(2);\n', 'log(1);;log(2)', ';\n;log(1)', '', ';', '{ log(1) } log(2)', '{} ++c\nlog(c)', 'L: { log(1) } --c\nlog(c)', 'if (n) {} log(1)', 'if (n) log(1); else log(2)\nlog(3)', 'function f() {} (c)', 'do {} while (n) log(1)', 'let x = c\n++x\nlog(x)', 'log(c ? n : 1)', 'log({ case: 1, default: 2 }.case)', 'L: { break L } log(1)']) same(list(src))
+  }
+  refused('for (;;) { break (c) }'), refused('for (;;) { continue -c }')
+  for (const next of ['++y', '-y', '(y)', '[y]', '/a/g']) throws(() => parse(`export {} ${next}`), SyntaxError, next), is(parse(`export {}\n${next}`)[0], ';', next)
+  // a case holds what it did: no empty statements
+  is(parse('switch (a) { case 1: ;; b;; c; case 2: ; case 3: d; default: }'),
+    ['switch', 'a', ['case', [, 1], [';', 'b', 'c']], ['case', [, 2], null], ['case', [, 3], 'd'], ['default', null]])
+})
+
+test('syntax: a module path ends with its line', () => {
+  for (const src of ["import 'c'", "import a from 'c'", "import { a } from 'c'", "import * as a from 'c'", "import a, { b } from 'c'", "export { a } from 'c'", "export * from 'c'"]) {
+    const tree = parse(src)
+    for (const next of ['-y', '+y', '++y', '(y)', '[y]', '`y`', '/a/g', 'y', 'if (y) z'])
+      for (const gap of ['\n', ';', ' // c\n']) is(parse(src + gap + next), [';', tree, parse(next)], src + gap + next)
+    throws(() => parse(`${src} y`), SyntaxError)
+  }
+  // a call of `import` goes on, as a string does
+  is(parse("import('c')\n-y"), ['import', ['-', ['()', [, 'c']], 'y']])
+  is(parse("'c'\n-y"), ['-', [, 'c'], 'y'])
 })
 
 test('syntax: any statement has a label', () => {
