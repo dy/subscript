@@ -567,7 +567,7 @@ test('jessie: for-in/of head re-association', () => {
   is(parse('for (i = (a in b > c);;) y'), ['for', [';', ['=', 'i', ['()', ['>', ['in', 'a', 'b'], 'c']]], null, null], 'y'])
   is(parse('for (k in x => { for (q in a > b) z }) y')[1][2][2], ['{}', ['for', ['in', 'q', ['>', 'a', 'b']], 'z']])
   is(parse('for (const {k = a in b} of c) y'), ['for', ['of', ['const', ['{}', ['=', 'k', ['in', 'a', 'b']]]], 'c'], 'y'])
-  is(parse('for (let i;\n k in a;\n) y'), ['for', [';', ['let', 'i'], ['in', 'k', 'a']], 'y'])
+  is(parse('for (let i;\n k in a;\n) y'), ['for', [';', ['let', 'i'], ['in', 'k', 'a'], null], 'y'])
   // `of` and `let` as names in a head
   is(parse('for (let of of xs) y'), ['for', ['of', ['let', 'of'], 'xs'], 'y'])
   is(parse('for (let of = 1;;) y'), ['for', [';', ['let', ['=', 'of', [, 1]]], null, null], 'y'])
@@ -646,8 +646,8 @@ test('jessie: ASI after a statement before + - /', () => {
 })
 
 test('jessie: a `;` before a line break belongs to its group', () => {
-  is(parse('for (;\n;) a'), ['for', [';', null, null], 'a'])
-  is(parse('for (a; b;\n) c'), ['for', [';', 'a', 'b'], 'c'])
+  is(parse('for (;\n;) a'), ['for', [';', null, null, null], 'a'])
+  is(parse('for (a; b;\n) c'), ['for', [';', 'a', 'b', null], 'c'])
 })
 
 test('jessie: a list of statements of any length', () => {

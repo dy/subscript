@@ -1,0 +1,192 @@
+// Jessie reads a program as JavaScript does. The reference is the engine that runs the test: it takes the source or
+// refuses it, and a tree, printed and run there, does what the source does
+import test, { is, throws } from 'tst'
+import jessie, { parse } from '../jessie.js'
+import { codegen } from '../util/stringify.js'
+
+const env = () => ({ o: { a: 1, b: 2 }, none: {}, n: null, xs: [1, 2, 3], c: 4 })
+
+// What a program logs and returns, or the error it throws. Sloppy code: Annex B is a script's
+const does = (src, out = []) => {
+  const e = { log: (...x) => { out.push(x) }, ...env() }
+  try { out.push(Function(...Object.keys(e), src)(...Object.values(e))) } catch (e) { out.push(e.name) }
+  return JSON.stringify(out)
+}
+const takes = (read, src) => { try { return read(src), true } catch { return false } }
+const engine = src => Function(src)
+
+// The source is valid, and what is read of it does the same
+const same = (src, tree = parse(src)) => {
+  is(takes(engine, src), true, `the engine takes ${src}`)
+  is(does(codegen(tree)), does(src), src)
+}
+const refused = src => is([takes(engine, src), takes(parse, src)], [false, false], `refused: ${src}`)
+
+test('syntax: a for head is one on any lines', () => {
+  const gaps = ['', ' ', '\n', '\n\n', ' // c\n', ' /* c */ \n', '\r\n']
+  for (const init of ['', 'let i = 0', 'i = 0, j = 1'])
+    for (const cond of ['', 'i < 3', 'i in o'])
+      for (const step of ['', 'i++']) {
+        const tree = ['for', [';', ...[init, cond, step].map(s => s ? parse(s) : null)], 'x']
+        for (const a of gaps) for (const b of gaps) {
+          const src = `for (${init};${a}${cond};${b}${step}) x`
+          is(takes(engine, src), true)
+          is(parse(src), tree, src)
+          is(parse(`for (${a}${init}${b};${cond}${a};${step}${b}) x`), tree)
+        }
+      }
+  same('let i = 0; for (;\ni < 3;\ni++) log(i)')
+  same('let i = 0; for (;\n\n;\n) { log(i); if (i++ > 2) break }')
+  same('for (let f = () => { log(1);\nreturn 0 };\nf();\n) {}')
+  same('for (const x of xs\n[0] ? [1] : []) log(x)')
+  same('for (let of;\nc;\nc = 0) log(of)')
+  // no line break ends a statement there
+  refused('for (a\nb; c; d) x')
+  refused('for (;\na\nb;) x')
+})
+
+test('syntax: for (var x = 1 in o), Annex B.3.5', () => {
+  const head = src => parse(src)[1]
+  is(head('for (var x = 1 in o) c'), ['in', ['var', ['=', 'x', [, 1]]], 'o'])
+  is(head('for (var x = 1 in o, n) c'), ['in', ['var', ['=', 'x', [, 1]]], [',', 'o', 'n']])
+  is(head('for (var x = c || 1 in o in n) c'), ['in', ['var', ['=', 'x', ['||', 'c', [, 1]]]], ['in', 'o', 'n']])
+
+  const programs = [
+    'for (var x = 1 in o) log(x); return x',
+    'for (var x = 1 in none) log(x); return x',
+    'for (var x = 1 in n) log(x); return x',
+    'for (var x = (log("x"), 1) in log("o"), o) log(x)',
+    // `in` is membership in brackets, in a function, and between `?` and `:`
+    'for (var x = ("a" in o) in none); return x',
+    'for (var x = ["a" in o][0] in none); return x',
+    'for (var x = c ? "a" in o : 1 in none); return x',
+    'for (var x = c ? c ? "a" in o : 1 : 2 in none); return x',
+    'for (var x = function () { return "a" in o } in none); return x()',
+    'for (var x = () => { for (var y = 1 in o) log(y); return "a" in o } in none); return x()',
+    // and in every head with a `;`
+    'for (var x = c ? "a" in o : 1; x; x = 0) log(x)',
+    'for (var x = c ? ("a" in o) : 1; x; x = 0) log(x)',
+    'for (var x = "a"; x in o; x += "z") log(x)',
+    'for (var x = 0; x < 2; "a" in o && x++) log(x)'
+  ]
+  for (const src of programs) {
+    same(src)
+    is(JSON.stringify(jessie(`((log) => { ${src} })(log)`)({ ...env(), log: x => x })), JSON.stringify(Function('log', ...Object.keys(env()), src)(x => x, ...Object.values(env()))), `run: ${src}`)
+  }
+  same('for (var x = k => k in o); return x("a")'.replace(')', ' in none)'))
+  // what a head leaves is not its own: an error in one, then a membership
+  throws(() => parse('for (var x = 1 +'))
+  is(parse('a in b'), ['in', 'a', 'b'])
+})
+
+test('syntax: escapes of a string', () => {
+  const both = s => is(parse(`"${s}"`), [, Function(`return "${s}"`)()], JSON.stringify(s))
+  // \0 to \999, a digit or a letter after it
+  for (let i = 0; i < 1000; i++) for (const s of new Set([`${i}`, `${i}`.padStart(2, 0), `${i}`.padStart(3, 0)])) for (const end of ['', '0', '7', '8', 'a']) both('\\' + s + end)
+  both('\\033[1m\\0')
+  // a line continued
+  for (const br of ['\n', '\r', '\r\n', '\u2028', '\u2029']) both(`a\\${br}b`)
+  both('a\u2028b')
+})
+
+test('syntax: /=/ where an operand is due', () => {
+  const re = ['//', '=']
+  is(parse('x & /=/'), ['&', 'x', re])
+  is(parse('a && /=/.test(b)'), ['&&', 'a', ['()', ['.', re, 'test'], 'b']])
+  for (const op of ['+', '-', '*', '/', '%', '**', '<', '>', '<=', '>=', '==', '!=', '===', '!==', '&', '|', '^', '<<', '>>', '>>>', '&&', '||', '??', 'in', 'instanceof', ',', '=', '+=', '/=', '&&=']) {
+    is(parse(`a ${op} /=/`), [op, 'a', re], op)
+    is(parse(`a ${op} /=b/g`), [op, 'a', ['//', '=b', 'g']], op)
+    is(takes(engine, `a ${op} /=/`), true)
+  }
+  for (const op of ['+', '-', '!', '~', 'typeof', 'void', 'delete', 'new']) is(parse(`${op} /=/`), [op, re], op), is(takes(engine, `${op} /=/`), true)
+  same('return c && /=/.test("a=b")')
+  same('return c ? !/=/.test("a") : /=/')
+  same('return new /=/.constructor("a")')
+  refused('a./=/')
+  // after one it is the operator, over a line break too
+  is(parse('a /= b'), ['/=', 'a', 'b'])
+  is(parse('a\n/= b'), ['/=', 'a', 'b'])
+  is(parse('a /= /=/ / b'), ['/=', 'a', ['/', re, 'b']])
+})
+
+test('syntax: a member of a number: 1..x', () => {
+  is(parse('1..x'), ['.', [, 1], 'x'])
+  is(parse('0..x'), ['.', [, 0], 'x'])
+  is(parse('1_0..x.y'), ['.', ['.', [, 10], 'x'], 'y'])
+  is(parse('1..x + 1.'), ['+', ['.', [, 1], 'x'], [, 1]])
+  for (const n of ['1.', '0.', '10.', '1.5', '.5', '1e3', '0x1', '1 ', '1. ', '1.\n', '1_0.'])
+    for (const dot of ['.', '.\n', './**/', '?.']) same(`return ${n}${dot}toFixed(1)`)
+  refused('1...x')
+  refused('1...5')
+  refused('1._x')
+  refused('1.0..x')
+  refused('0x1..x')
+  refused('1..2')
+  refused('1.2.3')
+})
+
+// In a process of its own: the operator would stay for the other tests
+test.fork('syntax: 1..5 is a range where the dialect has one', { data: new URL('../', import.meta.url).href }, async ({ is }, root) => {
+  const { default: jessie, parse } = await import(root + 'jessie.js')
+  await import(root + 'feature/op/range.js')
+  await import(root + 'eval/op/range.js')
+  is(jessie('1..3')(), [1, 2, 3])
+  is(jessie('1..<3')(), [1, 2])
+  is(jessie('1.5..3')(), [1.5, 2.5])
+  is(parse('1..x'), ['..', [, 1], 'x'])
+  is(jessie('1.5.toFixed(0)')(), '2')
+})
+
+test('syntax: flags of a regex', () => {
+  for (const f of ['d', 'v', 'g', 'dg', 'gv', 'dgimsuy', 'dgimsvy']) {
+    is(parse(`/a/${f}`), ['//', 'a', f])
+    is(jessie(`/a/${f}`)().flags, Function(`return /a/${f}`)().flags)
+  }
+  refused('/a/x')
+  refused('/a/dx')
+})
+
+test('syntax: an empty statement with a label', () => {
+  const l = [':', 'L', null]
+  is(parse('L:;\na'), [';', l, 'a'])
+  is(parse('L:;a'), [';', l, 'a'])
+  is(parse('L:\n;\na'), [';', l, 'a'])
+  is(parse('L: M:;\na'), [';', [':', 'L', [':', 'M', null]], 'a'])
+  is(parse('if (a) L:;\nelse b'), ['if', 'a', l, 'b'])
+  is(parse('while (a) L:;\nb'), [';', ['while', 'a', l], 'b'])
+  is(parse('x => { L:;\na }'), ['=>', 'x', ['{}', [';', l, 'a']]])
+  for (const src of ['L:;', 'L: ;\nlog(1)', 'L:;log(1)', '{ L:; }log(1)', 'L:;\nfor (const x of xs) log(x)', 'L: M:;\n{ log(1) }', 'if (n) L:;\nlog(1)', 'switch (1) { case 1: L:;\nlog(1); default: M:; }'])
+    same(src)
+  // a key has a value
+  for (const src of ['({ a:; })', '({ a:;\n b })', 'x = { a:;\n}', 'f({ a:; })', 'class A { a:; }']) refused(src)
+})
+
+test('syntax: a number after a member, or on a new line, is no name of it', () => {
+  const fn = ['function', null, null, null]
+  is(parse('class A { m() {} .5() {} }'), ['class', 'A', null, [';', [':', 'm', fn], [':', [, .5], fn]]])
+  for (const m of ['m() {}', 'get a() {}', 'set a(v) {}', '*m() {}', 'async m() {}', 'async *m() {}', '["k"]() {}', '"k"() {}', '7() {}', '.7() {}', '#p() {}', 'static m() {}', 'static get a() {}', 'static {}', 'f = 1;', 'f;', 'f = 1\n', 'f = o.a\n', 'f\n', 'static f\n'])
+    for (const next of ['.5() {}', '.5 = 2', '.5', 'get .5() {}', 'static .5() {}'])
+      same(`class A { ${m} ${next} } return [A, A.prototype, new A].map(x => Object.getOwnPropertyNames(x).sort())`)
+
+  refused('class A { f .5() {} }')
+  refused('class A { static f .5() {} }')
+
+  is(parse('a\n.5'), [';', 'a', [, .5]])
+  same('let r = c\n.5.toFixed(1); return r')
+  same('if (c) {} .5\nreturn c')
+  same('return o\n.a')
+  is(parse('a.b.c.0'), ['.', ['.', ['.', 'a', 'b'], 'c'], [, 0]], 'an index of a tuple is the dialect\'s own')
+})
+
+test('syntax: a for-of head walks one expression', () => {
+  for (const x of ['x', 'const x', 'let x', 'var x', '[x]']) {
+    refused(`for (${x} of a, b) ;`)
+    refused(`for (${x} of a, b, c) ;`)
+    refused(`for (${x} of a\n, b) ;`)
+    for (const [read, src] of [[parse, `for await (${x} of a, b) ;`], [engine, `async () => { for await (${x} of a, b) ; }`]]) is(takes(read, src), false, src)
+    is(takes(engine, `for (${x} of (a, b)) ;`), true)
+    is(parse(`for (${x} of (a, b)) c`), ['for', ['of', parse(x), ['()', [',', 'a', 'b']]], 'c'])
+  }
+  same('for (var x of (1, xs)) log(x)')
+  same('for (var x in 1, o) log(x)')
+})

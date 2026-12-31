@@ -61,8 +61,8 @@ export const codegen = node => {
     const [a, b] = args;
     // Postfix: [op, a, null]
     if (b === null) return codegen(a) + op;
-    // Property access: no spaces
-    if (op === '.') return codegen(a) + '.' + b;
+    // Property access: no spaces. An integer takes a point of its own: `1..x`
+    if (op === '.') return codegen(a).replace(/^\d+$/, '$&.') + '.' + b;
     return codegen(a) + ' ' + op + ' ' + codegen(b);
   }
 
@@ -159,7 +159,8 @@ generator('?.()', (a, b) => codegen(a) + '?.(' + (!b ? '' : b[0] === ',' ? b.sli
 const methodOf = (k, v) =>
   v?.[0] === 'async' ? (v = methodOf(k, v[1])) && 'async ' + v :
   (v?.[0] === 'function' || v?.[0] === 'function*') && !v[1] ? (v[0] === 'function*' ? '*' : '') + codegen(k) + signature(v[2], v[3]) : null;
-generator(':', (k, v) => methodOf(k, v) ?? codegen(k) + ': ' + codegen(v));
+// An empty statement with a label, L: ;
+generator(':', (k, v) => methodOf(k, v) ?? codegen(k) + ': ' + (v === null ? ';' : codegen(v)));
 
 // Template literals
 // Strings and expressions alternate: a literal at an odd place is a value, `${1}`

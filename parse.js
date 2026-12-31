@@ -144,6 +144,7 @@ export let idx, cur,
 // token()/keyword() (number, string, custom lookup[c] assignments). curOp carries
 // a committed text-match down the list: once an op's text matches, only same-name
 // descriptors (overrides) may retry, until a failed map resets the commitment.
+// It is carried only after an operand: where one is due, the `/=` of `x & /=/` begins a regex.
 const dispatch = (ops, tail, by = [], one = ops.filter(d => d.l < 2),
   fn = (a, curPrec, curOp, from = idx, r, d, i, list = by[cur.charCodeAt(idx + 1)] || one) => {
     for (i = 0; i < list.length;) {
@@ -152,7 +153,7 @@ const dispatch = (ops, tail, by = [], one = ops.filter(d => d.l < 2),
       if (curOp ? d.op !== curOp :
         !((d.l < 3 || cur.substr(idx, d.l) === d.op) &&
           (!d.word || !parse.id(cur.charCodeAt(idx + d.l))) &&
-          (curOp = d.op))) continue;
+          (!a || (curOp = d.op)))) continue;
       if (curPrec >= d.p) continue;
       if (d.pre && d.word && parse.prop && !parse.prop(idx + d.l)) continue;
       idx += d.l;

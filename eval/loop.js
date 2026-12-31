@@ -29,11 +29,14 @@ operator('for', ([op, init, ...rest], body, label) => {
       for (ctx = next(ctx); cond(ctx); ctx = next(ctx), step(ctx)) turn(ctx);
     });
   });
-  // for (x in o), for (let x of xs)
+  // for (x in o), for (let x of xs). In for (var x = 1 in o) x is 1 before `o` is read
+  let start = () => {};
+  if (init[0] === 'var' && init[1][0] === '=') start = compile(init), init = init[1][1];
   const from = compile(rest[0]);
   return inside(own, () => {
     const set = bind(['let', 'const', 'var'].includes(init[0]) ? init[1] : init, !own.length);
     return loop(body, label, (ctx, turn) => {
+      start(ctx);
       const go = (v, s = scope(ctx)) => { set(v, s); turn(s); };
       if (op === 'in') for (const k in from(ctx)) go(k);
       else for (const v of from(ctx)) go(v);

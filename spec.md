@@ -190,10 +190,13 @@ Template literals contain string parts (as literals) interleaved with expression
 ['for', ['of', 'x', iter], body]        for (x of iter) body
 ['for', ['of', ['const', 'x'], iter], body]  for (const x of iter) body
 ['for', ['in', 'x', obj], body]         for (x in obj) body
+['for', ['in', ['var', ['=', 'x', a]], obj], body]  for (var x = a in obj) body
 ['for', [';', init, cond, step], body]  for (init; cond; step) body
 ['let', 'x']                  let x
 ['let', ['=', 'x', val]]      let x = val
 ['const', ['=', 'x', val]]    const x = val
+[':', 'a', body]              a: body (label)
+[':', 'a', null]              a: ;
 ['break']                     break
 ['continue']                  continue
 ['return']                    return

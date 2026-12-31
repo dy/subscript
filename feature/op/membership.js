@@ -1,10 +1,10 @@
 /**
  * Membership operator - parse half
  *
- * in: key in object (for-of's `of` belongs to the for head: loop.js)
+ * in: key in object (a for head has an `in` and an `of` of its own: loop.js)
  */
-import { binary } from '../../parse.js';
+import { token, expr, parse } from '../../parse.js';
 
 const COMP = 90;
 
-binary('in', COMP);
+token('in', COMP, (a, b) => a && !parse.noIn && (b = expr(COMP)) && ['in', a, b]);

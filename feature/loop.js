@@ -1,18 +1,31 @@
 // Loops: while, do-while, for, for await, break, continue, return - parse half
-import { expr, skip, parse, word, keyword, parens, idx, next, seek, prec, token, binary, err } from '../parse.js';
+import { expr, skip, parse, word, keyword, parens, idx, next, seek, loc, err } from '../parse.js';
 import { body, follows } from './if.js';
 
-const STATEMENT = 5, CBRACE = 125, SEMI = 59;
+const STATEMENT = 5, SEQ = 10, CPAREN = 41, CBRACE = 125, SEMI = 59;
 
-// A for head reads below every other expression, and only there do its own `in` and `of`
-// bind, looser than all of their source: `for (k in a > b, c)`. Anywhere else `in` is
-// membership and `of` a name, as `case` is outside a switch: `a⏎of[0] = 1` is two statements.
-// Must come AFTER op/membership.js: of two `in` that bind, the newer is tried first.
-const HEAD = 0, inPrec = prec.in;
-binary('in', HEAD);
-token('of', HEAD, (a, b) => a && (b = expr(prec[','])) && ['of', a, b]); // a comma ends its source
-prec.in = inPrec; // asi.js reads the registry: membership is no statement
-const forHead = () => (skip(), expr(HEAD - 1, 41));
+// Where a for head begins `in` is its own, no membership: `for (var x = 1 in o)` walks `o` (the grammar's
+// [~In], Annex B.3.5). In brackets it is membership again, and so between `?` and `:` (op/ternary.js).
+const { enter, exit } = parse, outer = [];
+parse.enter = (p, end) => { end ? outer.push(parse.noIn) : outer.length = 0; parse.noIn = false; enter?.(p, end); };
+parse.exit = (p, end) => { parse.noIn = outer.pop(); exit?.(p, end); };
+
+// (init; test; step), an empty slot null, (x in o) or (x of xs). `of` takes one expression, a comma ends it.
+// Outside a head `of` is a name: `a⏎of[0] = 1` is two statements.
+const slot = () => expr(STATEMENT) ?? null;
+const forHead = () => {
+  skip(), parse.enter(0, CPAREN), parse.noIn = true;
+  let head = slot(), at;
+  parse.noIn = false, parse.space(), at = idx;
+  if (word('in')) skip(2), head = loc(['in', head, slot() ?? err()], at);
+  else if (word('of')) skip(2), head = loc(['of', head, expr(SEQ) ?? err()], at);
+  else if (parse.space() === SEMI) {
+    head = [';', head];
+    while (parse.space() === SEMI) loc(head), skip(), head.push(slot());
+  }
+  parse.space() === CPAREN || err('Unclosed ('), skip(), parse.exit(0, CPAREN);
+  return head;
+};
 
 keyword('while', STATEMENT + 1, () => (parse.space(), ['while', parens(), body()]));
 // A body's `;` stands before its `while` (`do x++; while (c)`), and the test's `)` ends

@@ -4,7 +4,7 @@
  */
 import { parse, lookup, err, skip, idx, cur } from '../parse.js';
 
-const BSLASH = 92, DQUOTE = 34, SQUOTE = 39, U = 117, X = 120, LBRACE = 123, RBRACE = 125, LF = 10, CR = 13;
+const BSLASH = 92, DQUOTE = 34, SQUOTE = 39, U = 117, X = 120, LBRACE = 123, RBRACE = 125, LF = 10, CR = 13, LS = 0x2028, PS = 0x2029;
 const esc = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v', '0': '\0' };
 
 // Hex digit code → value (−1 if not hex)
@@ -38,7 +38,7 @@ const escapePoint = start => {
 // Pair before constructing text so Unicode encoders see one scalar value.
 const decodeEscape = () => {
   const n = cur.charCodeAt(idx + 1);
-  if (n === LF) return ['', 2];
+  if (n === LF || n === LS || n === PS) return ['', 2];
   if (n === CR) return ['', cur.charCodeAt(idx + 2) === LF ? 3 : 2];
   const p = escapePoint(idx);
   if (p) {
@@ -52,7 +52,10 @@ const decodeEscape = () => {
     }
     return [String.fromCodePoint(cp), w];
   }
-  return [esc[cur[idx + 1]] || cur[idx + 1], 2];
+  // \0 to \377: up to three octal digits, a byte
+  let k = 1, byte = 0, d;
+  while (k < 4 && (d = cur.charCodeAt(idx + k) - 48) >= 0 && d < 8 && byte * 8 + d < 256) byte = byte * 8 + d, k++;
+  return k > 1 ? [String.fromCharCode(byte), k] : [esc[cur[idx + 1]] || cur[idx + 1], 2];
 };
 
 // Copy literal spans once. Joining decoded escapes once also stays linear on
