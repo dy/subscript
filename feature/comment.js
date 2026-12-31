@@ -1,5 +1,5 @@
 /** Configurable comments via parse.comment = { start: end } */
-import { parse, cur, idx, seek } from '../parse.js';
+import { parse, cur, idx, seek, br } from '../parse.js';
 
 const space = parse.space, starts = [];
 
@@ -16,9 +16,11 @@ parse.space = () => {
     if (!starts[cc]) return cc;
     for (s in cm = parse.comment) {
       if (cc === s.charCodeAt(0) && (s.length < 2 || cur.charCodeAt(idx + 1) === s.charCodeAt(1)) && (s.length < 3 || cur.substr(idx, s.length) === s)) {
-        e = cm[s], i = cur.indexOf(e, idx + s.length);
-        // line comments stop before their `\n` (ASI reads it); others consume the end mark
-        seek(i < 0 ? cur.length : e === '\n' ? i : i + e.length);
+        e = cm[s], i = idx + s.length;
+        // line comments stop before their line break (ASI reads it); others consume the end mark
+        if (e === '\n') while (i < cur.length && !br(cur.charCodeAt(i))) i++;
+        else i = cur.indexOf(e, i), i = i < 0 ? cur.length : i + e.length;
+        seek(i);
         cc = 0; break;
       }
     }

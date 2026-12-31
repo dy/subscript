@@ -21,15 +21,6 @@ const isMethodKey = a =>
   typeof a === 'string' ||
   (Array.isArray(a) && (a[0] === undefined || a[0] === '[]'));
 
-// The token dispatcher rewinds idx on failure; speculative member parsing
-// must also restore the ASI flags before an expression handler retries.
-const speculate = handler => a => {
-  const newline = parse.newline, semi = parse.semi;
-  const node = handler(a);
-  if (!node) { parse.newline = newline; parse.semi = semi; }
-  return node;
-};
-
 // Shared parser for get/set — returns false if not valid accessor pattern (falls through to identifier)
 // Returns false (not undefined) to signal "fall through without setting reserved"
 const accessor = (kind) => a => {
@@ -49,8 +40,8 @@ const accessor = (kind) => a => {
 
 // TOKEN, like `#` and `*`, so they fire inside `static`'s operand (unary prec
 // 175): static get x() {} → ['static', ['get', 'x', params, body]]
-token('get', TOKEN, speculate(accessor('get')));
-token('set', TOKEN, speculate(accessor('set')));
+token('get', TOKEN, accessor('get'));
+token('set', TOKEN, accessor('set'));
 
 // Generator method: { *g() {} } / class { *g() {} } / static *g() {}
 //   → [':', key, ['function*', null, params, body]]   (≡ g: function* () {})
@@ -73,18 +64,19 @@ const generator = (member, name, params) => {
   skip();
   return [':', name, ['function*', null, params, expr(BODY, CBRACE) || null]];
 };
-token('*', TOKEN, speculate(a => !a && (generator() || false)));
+token('*', TOKEN, a => !a && (generator() || false));
 // Infix `*` is multiplication — EXCEPT at a member boundary: class bodies
 // have no separators, so `ctor() {} *g() {}` reaches here with the previous
 // member as `a` (ASI can't split on `*`: `x \n * y` must stay a product).
-// Only a member or a bare field before it, a newline/block boundary, the full
+// Only a member or a bare field before it, a newline/block boundary before the
+// `*` (at idx - 1), the full
 // method shape and a bindable param list read as a new member, joined the way
 // asi() would join it. Below ASSIGN - 1 only, where a member stands: inside an
 // operand (`x = y⏎*g()`, `static {}⏎*g() {}`) the `*` is the product's, or the
 // next member's.
 const isMember = n => typeof n === 'string' || n != null && (n[0] === ':' || n[0] === 'get' || n[0] === 'set' || n[0] === 'static');
-token('*', ASSIGN - 1, speculate((a, node) =>
-  a && parse.newline && isMember(a[0] === ';' ? a.at(-1) : a) && (node = generator(true)) && (a[0] === ';' ? (a.push(node), a) : [';', a, node])));
+token('*', ASSIGN - 1, (a, node) =>
+  a && parse.newline === idx - 1 && isMember(a[0] === ';' ? a.at(-1) : a) && (node = generator(true)) && (a[0] === ';' ? (a.push(node), a) : [';', a, node]));
 
 // Method shorthand: { foo() {} } / { async foo() {} } / class { static foo() {} }
 //   → [':', key, ['function', null, params, body]]   (≡ foo: function () {})

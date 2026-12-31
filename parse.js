@@ -75,9 +75,12 @@ export let idx, cur,
   // null lifts the one around.
   until = (is, read, outer = stop) => (stop = is, read = read(), stop = outer, read),
 
+  // is char a line break?
+  br = c => c === 10 || c === 13 || c === 0x2028 || c === 0x2029,
+
   // go to the next token: is it on a new line, or past one in a comment?
-  eol = (from = idx, c) => {
-    for (parse.space(); from < idx;) if ((c = cur.charCodeAt(from++)) === 10 || c === 13) return true;
+  eol = (from = idx) => {
+    for (parse.space(); from < idx;) if (br(cur.charCodeAt(from++))) return true;
     return false;
   },
 

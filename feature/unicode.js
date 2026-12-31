@@ -1,6 +1,6 @@
-// Unicode identifier extensions for JS/Jessie source.
+// Unicode identifier and whitespace extensions for JS/Jessie source.
 // Raw escape spelling is preserved in AST identifiers.
-import { parse, cur, idx } from '../parse.js';
+import { parse, cur, idx, skip } from '../parse.js';
 
 const BSLASH = 92, U = 117, LBRACE = 123, RBRACE = 125, MIDDOT = 183;
 
@@ -20,4 +20,8 @@ const id = parse.id,
     return i === 4 ? 6 : 0;
   };
 
-parse.id = c => id(c) || c === MIDDOT || uesc();
+// Spaces past ASCII: no-break and others, a byte order mark, U+2028 and U+2029
+const space = parse.space, ws = c => c > 159 && /\s/.test(String.fromCharCode(c));
+
+parse.id = c => id(c) ? !ws(c) : c === MIDDOT || uesc();
+parse.space = c => { while (ws(c = space())) skip(); return c; };

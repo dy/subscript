@@ -235,3 +235,59 @@ test('syntax: let is a name in a for head before `in`', () => {
   same('for (let of in o) log(of)')
   refused('for (let of xs) x')
 })
+
+test('syntax: a line break parts the two tokens it is between, no later ones', () => {
+  for (const src of ['a\nb c', 'c\n1 2', "c\n'b' c", 'c = 1\nn = 2 c', 'if (c) {}\nn c', 'let a = 1\na a', '{ c\nn c }', 'c;\nn c', 'c /*\n*/ n c', '() => { c\nn c }', 'c\nc 1n'])
+    refused(src)
+  same('log(1)\nlog(2)\n\nlog(3) // c\nlog(4) /*\n*/ log(5)')
+  // a generator's `*` begins a member after a line break or a body
+  for (const src of ['class A { a *x() {} }', '({ a *x() {} })']) refused(src)
+  for (const src of ['a\n*x() { yield 1 }', 'a() {} *x() { yield 1 }']) same(`class A { ${src} } return [...new A().x()]`)
+  same('if (c) {} log(1)\nfor (const x of xs) {} log(2)\ndo {} while (n) log(3)')
+  same('if (n) log(1);\nelse log(2);\n{ log(3);\n}\n;log(4);\n;\nlog(5)')
+  same('switch (c) { case 4: log(1);\nlog(2);\ncase 5: log(3)\nlog(4); default: log(5);\n}')
+  // a `;` that begins a line is another one (read as the one before it, it has no end)
+  is(parse('a;\n;b'), [';', 'a', null, 'b'])
+  for (const src of ['log(1);\n;', '{ log(1);\n; }', 'log(1)\n;\n;log(2)']) same(src)
+  // what is tried and left moves nothing
+  same('const async = x => x, get = 1, a = 2\nlog(async(1))\nlog(get)\nlog(a\n* get)\nreturn async `${ 1 }`[0][0]')
+})
+
+test('syntax: a parse leaves nothing to the next one, read or refused', () => {
+  for (const src of ['', '\n', ';\n', 'a', 'a;\n', 'a;\n(', '{ a;\n', '{ a }', 'x = {}\n)'])
+    for (let twice = 0; twice < 2; twice++) {
+      takes(parse, src)
+      refused('c n'), takes(parse, src)
+      refused(' n c'), takes(parse, src)
+      is(parse('do a; while (b) c'), [';', ['do', 'a', 'b'], 'c']), takes(parse, src)
+      is(parse('{ a;\n}\nb'), [';', ['{}', 'a'], 'b'])
+    }
+})
+
+test('syntax: any statement has a label', () => {
+  for (const src of ['L: return c', 'L: var x = 1, y = 2; return x + y', 'L: throw c', 'for (;;) { log(1)\nL: break }', 'K: for (const x of xs) { log(x)\nL: continue K }', 'L: M: return 1', 'L: if (c) return 1\nreturn 2', 'L: { log(1); break L; log(2) }', 'L: function f() {} return typeof f', 'L: log(1), log(2)'])
+    same(src), same('c\n' + src)
+  // a key's value is none
+  same('var let = 1; return { a: let, b: 2 }')
+  is(parse('({ a: let, b: 1 })'), ['()', ['{}', [',', [':', 'a', 'let'], [':', 'b', [, 1]]]]])
+  refused('L: let x = 1')
+  is(parse('({ a: import.meta.url, b: 1 })'), ['()', ['{}', [',', [':', 'a', ['.', ['.', 'import', 'meta'], 'url']], [':', 'b', [, 1]]]]])
+})
+
+test('syntax: line breaks and spaces are all of JavaScript', () => {
+  for (const br of ['\n', '\r', '\r\n', '\u2028', '\u2029']) {
+    same(`let x = 1${br}x++${br}return x`)
+    same(`log(1);${br}return${br}2`)
+    same(`log(1) /*${br}*/ log(2)`)
+    same(`log(1) // c${br}log(2) //${br}log(3) //`)
+    same(`if (n) log(1);${br}else log(2)${br}log(3)`)
+    same(`let x = 1, y = 2${br}x${br}++y${br}return [x, y]`)
+    refused(`c${br}n c`)
+  }
+  for (const s of ['\t', '\v', '\f', '\xa0', '\u1680', '\u2003', '\u202f', '\u3000', '\ufeff']) {
+    same(`${s}let${s}x${s}=${s}1${s};${s}return${s}x${s}+${s}c${s}`)
+    same(`return /x/g${s}.flags`)
+    same(`let é${s}= 1; return é${s}+ 1`)
+    refused(`c${s}n`)
+  }
+})

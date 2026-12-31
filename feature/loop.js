@@ -25,7 +25,7 @@ keyword('while', STATEMENT + 1, () => (parse.space(), ['while', parens(), body()
 // the statement as a `}` does: `do {} while (c) return x` is two statements.
 keyword('do', STATEMENT + 1, b => (
   b = body(), follows('while') || err('Expected while'), parse.space(),
-  b = ['do', b, parens()], parse.asi && (parse.newline = true), b));
+  b = ['do', b, parens()], parse.newline = idx, b));
 
 // for / for await
 keyword('for', STATEMENT + 1, () => {

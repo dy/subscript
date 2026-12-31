@@ -4,16 +4,13 @@ import { parse, expr, skip, keyword, parens, err, word, within } from '../parse.
 
 const STATEMENT = 5, ASSIGN = 20, COMMA = 44, COLON = 58, SEMI = 59, CBRACE = 125;
 
-// caseBody() - parse statements until next case/default/}.
-// Each iteration clears parse.semi: a preceding `;\n` sets the ASI sticky
-// flag, which would otherwise make parse.step bail (`parse.semi && p >= lvl`)
-// at the very first token of the next statement — the loop would then push
-// nulls forever (see if.js's `else` body for the same pattern).
+// caseBody() - parse statements until next case/default/}. The `;` that ended the line
+// before one is spent (asi.js): it would end this one at its first token.
 const caseBody = (c) => {
   const stmts = [];
   while ((c = parse.space()) !== CBRACE && !word('case') && !word('default')) {
     if (c === SEMI) { skip(); continue; }
-    parse.semi = false;
+    parse.semi = -1;
     stmts.push(expr(STATEMENT + .5) || err());
   }
   return stmts.length > 1 ? [';', ...stmts] : stmts[0] || null;
@@ -30,7 +27,7 @@ const caseTest = (a = expr(ASSIGN - .5)) => {
 const clauses = () => {
   const cases = [];
   while (parse.space() !== CBRACE) {
-    const node = word('case') ? (skip(4), parse.semi = false, ['case', caseTest()]) :
+    const node = word('case') ? (skip(4), ['case', caseTest()]) :
       word('default') ? (skip(7), ['default']) : err('Expected case or default');
     parse.space() === COLON && skip();
     cases.push([...node, caseBody()]);
