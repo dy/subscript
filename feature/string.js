@@ -64,8 +64,8 @@ const decodeEscape = () => {
 const scanString = (q, template = false) => {
   let start = idx, parts, c;
   while ((c = cur.charCodeAt(idx)) - q) {
-    if (template && c === 36 && cur.charCodeAt(idx + 1) === LBRACE) break;
-    if (c !== BSLASH && !(template && c === CR)) { skip(); continue; }
+    if (template ? c === 36 && cur.charCodeAt(idx + 1) === LBRACE : c === LF || c === CR) break; // a string ends on its line
+    if (c !== BSLASH && c !== CR) { skip(); continue; }
     if (!parts) parts = [];
     parts.push(cur.slice(start, idx));
     // A line break of a template is \n, however the source spells it

@@ -41,7 +41,7 @@ test('template: a line break is \\n, as in JS', t => {
     is(run('tag`a' + br + '`', { tag: s => s[0] }), 'a\n')
   }
   is(run('`a\\r\\nb`'), 'a\r\nb', 'an escape stays as written')
-  is(run('"a\r\nb"'), 'a\r\nb', 'only in templates')
+  throws(() => run('"a\r\nb"'), /Bad string at 1:3/, 'only in templates: a string ends on its line')
 })
 
 test('template: a NUL is a character of the text', t => {

@@ -10,7 +10,7 @@
  */
 import { parse, token, expr, keyword, lookup, skip, word, peek } from '../parse.js';
 
-const STATEMENT = 5, SEQ = 10, TOKEN = 200, STAR = 42, DQUOTE = 34, QUOTE = 39;
+const STATEMENT = 5, SEQ = 10, ACCESS = 170, TOKEN = 200, STAR = 42, DQUOTE = 34, QUOTE = 39;
 
 // A module path is a string literal; an alias starts as a name or a string does.
 const path = (c = peek()) => c === DQUOTE || c === QUOTE;
@@ -37,11 +37,12 @@ keyword('import', STATEMENT, () => (
 // A declaration ends at its body, by `default` without a name too.
 const decl = n => (
   parse.space(),
-  Array.isArray(n = ['function', 'class', 'async'].some(w => word(w)) ? expr(TOKEN - .5) : null) ? n : expr(SEQ, 0, n)
+  Array.isArray(n = ['function', 'class', 'async'].some(w => word(w)) ? expr(ACCESS) : null) ? n : expr(SEQ, 0, n)
 );
-keyword('export', STATEMENT, () => (
+// A `{…}` is a list, no block nor object: a `from` alone reads on from it.
+keyword('export', STATEMENT, a => (
   parse.space(),
   word('default')
     ? (skip(7), ['export', ['default', decl()]])
-    : ['export', expr(STATEMENT + .5)]
+    : ['export', peek() !== 123 ? expr(STATEMENT + .5) : (a = expr(TOKEN - .5), parse.space(), word('from')) ? expr(SEQ, 0, a) : a]
 ));

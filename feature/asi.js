@@ -12,7 +12,7 @@ const lvl = prec.asi ?? prec[';'];
 const ONE = lvl - .25;
 // An object is read at ACCESS or below; above it an arrow's body, a class's static block
 // and a member's name after `static` and `async`. What follows a `:` is read at LABEL.
-const SEQ = 10, LABEL = 18.5, ACCESS = 170;
+const SEQ = 10, LABEL = 18.5, ACCESS = 170, HEAD = 174.5;
 
 // Cache pristine parse.space / parse.step on first load so re-imports REPLACE
 // (not chain) — otherwise `prec.asi=0; await import('./asi.js?v=disabled')`
@@ -92,7 +92,7 @@ parse.space = (cc, from) => {
 parse.enter = (p, end) => {
   end ? outer.push(group) : outer.length = 0;
   group = end === BLOCK_END && !p && !block ? MEMBERS : end; // statements are read above 0
-  line = parse.newline = parse.semi = -1, block = false;
+  line = parse.newline = parse.semi = parse.member = -1, block = false;
 };
 
 // `}` closes a block — outer context sees an implicit newline.
@@ -123,14 +123,17 @@ parse.step = (a, p, cc, expr) => {
   if (a && !isNode(a)) return null;
   if (!isNode(a)) {
     const from = idx, starts = !inner() && (p < lvl || p === STMT - .5 || (p === LABEL && group !== MEMBERS));
-    // a member may have a keyword's name: `delete(k) {}`
+    // a member may have a keyword's name: `delete(k) {}`; parse.member is where its first word ends
     if (group === MEMBERS && (p <= SEQ || p > ACCESS) && cc > NINE && parse.id(cc)) {
-      if (a = next(parse.id), peek() === PAREN) return a;
+      if (a = next(parse.id), parse.member = idx, peek() === PAREN) return a;
       seek(from);
     }
     block = cc === BRACE && (starts || p > ACCESS);
     a = baseStep(null, p, cc, expr);
+    // A `}` that closes an operand ends nothing: `x = {} y`. No operand is what stands after a word of its head: a
+    // declaration after `async` and `export default`, read at ACCESS, a member after `static` and `async`, at HEAD.
     if (starts) first = a;
+    else if (p < ACCESS || p > HEAD) parse.newline = line;
     return a;
   }
   // an operand ends with the statement it is in: the `;` is there for both

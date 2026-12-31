@@ -24,5 +24,5 @@ token(':', ASSIGN - 1, (a, from, w) => {
   if (typeof a !== 'string') return;
   if (parse.space() === SEMI || parse.semi === idx) return [':', a, null];
   from = idx, w = next(parse.id), seek(from);
-  return prec[w] === STATEMENT + 1 && w !== 'let' && [':', a, expr(STATEMENT)];
+  return prec[w] === STATEMENT + 1 && w !== 'let' && [':', a, expr(STATEMENT + .5)];
 });

@@ -145,7 +145,7 @@ test('async/class: static accessors', () => {
   is(parse('class A { static get x() { return 1 } }'), ['class', 'A', null, ['static', ['get', 'x', undefined, ['return', [, 1]]]]]);
   is(parse('class A { static set x(v) { y = v } }'), ['class', 'A', null, ['static', ['set', 'x', 'v', ['=', 'y', 'v']]]]);
   is(parse('class A { static get = 1 }'), ['class', 'A', null, ['=', ['static', 'get'], [, 1]]]);
-  is(parse('class A { static get\n x() { return 1 } }'), ['class', 'A', null, [';', ['static', 'get'], [':', 'x', ['function', null, null, ['return', [, 1]]]]]]);
+  is(parse('class A { static get\n x() { return 1 } }'), ['class', 'A', null, ['static', ['get', 'x', undefined, ['return', [, 1]]]]]);
 });
 
 test('async/class: computed members', () => {

@@ -264,6 +264,72 @@ test('syntax: a parse leaves nothing to the next one, read or refused', () => {
     }
 })
 
+test('syntax: a `}` ends a statement and a member, not an operand', () => {
+  for (const x of ['{}', '{ a: 1 }', '() => {}', 'async () => {}', 'function () {}', 'async function () {}', 'class {}', 'class { m() {} }', 'new class {}', 'n ? {} : {}', '{} + {}', 'y = {}']) {
+    for (const src of [`x = ${x}`, `return ${x}`, `throw ${x}`, `var x = ${x}`, `if (c) x = ${x}`, `L: x = ${x}`, `class A { a = ${x}`, `class A { static a = ${x}`]) {
+      const end = src.startsWith('class') ? ' }' : ''
+      refused(`${src} b${end}`), refused(`() => { ${src} b${end} }`)
+      for (const gap of ['\n', ';', ' // c\n', ' /*\n*/ ']) is(takes(parse, `${src}${gap}b${end}`), true, `${src}${gap}b${end}`)
+    }
+    refused('x = `${' + x + '}` b'), refused('f`${' + x + '}` b'), refused(`o[${x}] b`)
+    refused(`f(${x} b)`), refused(`[${x} b]`), refused(`({ a: ${x} b })`)
+    same(`return [{ a: ${x}, b: 1 }, ${x}].length`)
+  }
+  for (const src of ['{}', 'if (n) {}', 'if (n) {} else {}', 'for (;n;) {}', 'do {} while (n)', 'try {} catch {}', 'switch (n) {}', 'L: {}', 'L: while (n) {}', 'function f() {}', 'async function f() {}', 'class A {}', 'class A { m() {} }', 'class A extends class {} {}'])
+    for (const next of ['log(1)', 'function g() {}', '{ log(2) }']) same(`${src} ${next}`), same(`{ ${src} ${next} }`)
+  for (const m of ['m() {}', 'get a() {}', 'set a(v) {}', '*m() {}', 'async m() {}', 'async *m() {}', '[c]() {}', "'k'() {}", '#k() {}'])
+    for (const s of ['', 'static ']) for (const next of ['b', 'static b = 1', '*g() {}', '[c]', 'get g() {}']) same(`class A { ${s}${m} ${next} }`)
+  same('class A { static {} static { log(1) } b }')
+  // no block after `export`, but a list
+  for (const src of ['export {} y', 'export { a } y', "export { a } from 'c' y", 'export default {} y', 'export const a = {} y', 'let { a } y']) throws(() => parse(src), SyntaxError, src)
+  for (const src of ['{}', '{ a as b, c as default }'])
+    for (const next of ['(y)', '[y]', '-y', '`y`', '/a/g', 'y']) is(parse(`export ${src}\n${next}`), [';', parse(`export ${src}`), parse(next)], `${src} ${next}`)
+  for (const src of ['function () {}', 'function f() {}', 'async function () {}', 'class {}', 'class A {}'])
+    is(parse(`export default ${src} y`)[0], ';', src), is(parse(`export default ${src}\ny`)[0], ';', src)
+})
+
+test('syntax: a line break after `get` and `set` ends a statement, not a member', () => {
+  const kinds = (src, o = Function(`return ${src}`)()) => Object.entries(Object.getOwnPropertyDescriptors(o)).map(([k, d]) => k + (d.get ? ' get' : d.set ? ' set' : '')).filter(k => !/^(length|name|prototype)/.test(k))
+  for (const gap of ['\n', '\r', '\n\n', ' // c\n', ' /*\n*/ '])
+    for (const name of ['x', "'x'", '[1]', '1', 'get', 'if'])
+      for (const [kw, args] of [['get', '()'], ['set', '(v)']])
+        for (const body of [' {}', '\n{}']) {
+          const m = kw + gap + name + args + body, node = parse(`x = { ${kw} ${name}${args}${body} }`)[2][1]
+          is(kinds(`{ ${m} }`).length, 1, m), is(kinds(`class { static ${m} }`).length, 1, m) // the engine has one member
+          is(parse(`x = { ${m} }`)[2][1], node, m)
+          is(parse(`class A { ${m} }`)[3], node, m)
+          is(parse(`class A { static ${m} }`)[3], ['static', node], m)
+          is(parse(`x = { a, ${m}, b }`)[2][1], [',', 'a', node, 'b'], m)
+        }
+  // a `;` does end it, and there is a field of that name
+  same('class A { get;\nx() {} }')
+  is(parse('class A { get;\nx() {} }')[3][1], 'get')
+  is(parse('class A { get\n*x() {} }')[3][1], 'get')
+  is(parse('class A { get\n= 1 }')[3], ['=', 'get', [, 1]])
+  // statements, in a member and after one too
+  const three = [';', 'get', ['()', 'x', null], ['{}', 'a']]
+  for (const [src, at] of [['', t => t], ['() => {', t => t[2][1]], ['class A { m() {', t => t[3][2][3]], ['class A { static {', t => t[3][1][1]]])
+    is(at(parse(src + 'get\nx()\n{ a }' + src.replace(/[^{]/g, '').replace(/{/g, '}'))), three, src)
+  // the word of a member stood where `get` ends, in the source before: read, or refused
+  for (const src of ['({b})', '({b}', '({b} c']) takes(parse, src), is(parse('get\nx()\n{ a }'), three, src)
+})
+
+test('syntax: a string and a regex end on their line', () => {
+  for (const br of ['\n', '\r', '\r\n', '\u2028', '\u2029']) {
+    for (const src of [`/a${br}b/`, `/${br}/`, `/[${br}]/`, `/a\\${br}b/`, `/[\\${br}]/`, `/a${br}`, `/a\\${br}`]) refused('return ' + src)
+    for (const q of `'"`) {
+      const s = `${q}a${br}b${q}`
+      br < '\u2028' ? (refused(`return ${s}`), refused(`return ({ ${s}: 1 })`), refused(`return ${q}${br}${q}`)) : same(`return ${s}`)
+      same(`return ${q}a\\${br}b${q}`)
+    }
+    same('return `a' + br + 'b${ 1 }' + br + '`')
+    same(`let a = 4, b = 2, g = 1; return a /${br}b /${br}g`)
+  }
+  throws(() => parse("f('a\n', b)"), /Bad string at 1:5/)
+  throws(() => parse('x = /a\n/'), /Unterminated regex at 1:7/)
+  for (const src of ["'", "'a", "'\\", "'\n", '/a', '/a\\', '/[', '/a\\\n']) refused('return ' + src)
+})
+
 test('syntax: any statement has a label', () => {
   for (const src of ['L: return c', 'L: var x = 1, y = 2; return x + y', 'L: throw c', 'for (;;) { log(1)\nL: break }', 'K: for (const x of xs) { log(x)\nL: continue K }', 'L: M: return 1', 'L: if (c) return 1\nreturn 2', 'L: { log(1); break L; log(2) }', 'L: function f() {} return typeof f', 'L: log(1), log(2)'])
     same(src), same('c\n' + src)

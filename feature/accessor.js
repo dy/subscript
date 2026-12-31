@@ -23,9 +23,9 @@ const isMethodKey = a =>
 
 // Shared parser for get/set — returns false if not valid accessor pattern (falls through to identifier)
 // Returns false (not undefined) to signal "fall through without setting reserved"
-const accessor = (kind) => a => {
+const accessor = (kind) => (a, end = idx) => {
   if (a) return; // not prefix
-  if (eol()) return false;
+  if (eol() && (parse.member !== end || parse.semi === idx)) return false; // a line break ends a statement, no member; a `;` both
   const name = propertyKey();
   if (!name) return false; // no property name = not accessor (e.g. `{ get: 1 }`)
   parse.space();

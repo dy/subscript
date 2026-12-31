@@ -9,7 +9,7 @@
  *   - `/` after value = division (falls through to prev)
  *   - `/` at start or after operator = regex, after `new` too, but not after `.`
  */
-import { token, skip, err, next, idx, cur } from '../parse.js';
+import { token, skip, err, next, idx, cur, br } from '../parse.js';
 
 const ACCESS = 170, SLASH = 47, BSLASH = 92, LBRACK = 91, RBRACK = 93;
 
@@ -17,10 +17,11 @@ token('/', ACCESS - .5, a => {
   // left operand = division or assignment; `//` `/*` `/?` `/+` = not a regex start
   const c = cur.charCodeAt(idx);
   if (a || c === SLASH || c === 42 || c === 43 || c === 63) return;
-  // \x = 2 chars; `/` inside a [...] class is literal (classes don't nest), else `/` ends pattern
+  // \x = 2 chars, but no line break; `/` inside a [...] class is literal (classes don't nest), else `/` ends pattern
   let cls = false;
   const pattern = next(c =>
-    c === BSLASH ? 2 :
+    br(c) ? 0 :
+    c === BSLASH ? br(cur.charCodeAt(idx + 1)) ? 1 : 2 :
     c === LBRACK ? (cls = true, 1) :
     c === RBRACK ? (cls = false, 1) :
     c && (cls || c !== SLASH)
