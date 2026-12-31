@@ -15,9 +15,9 @@ let stop = null;
 
 // a bracket's two ends, for expr() and within()
 const open = (p, end) => (parse.enter?.(p, end), stop = null);
-const close = (p, end, outer) => (
+const close = (p, end, outer, cc = parse.space()) => (
   stop = outer,
-  parse.space() === end ? (idx++, parse.exit?.(p, end)) : err('Unclosed ' + String.fromCharCode(end - (end > 42 ? 2 : 1)))
+  cc === end ? (idx++, parse.exit?.(p, end)) : err('Unclosed ' + String.fromCharCode(end - (end > 42 ? 2 : 1)))
 );
 
 // current string, index
@@ -55,14 +55,14 @@ export let idx, cur,
 
   // a + b - c. Pratt loop. Each iteration tries operator handlers via lookup,
   // then identifier (when no token yet). Dialect layers (e.g. ASI) override
-  // step() to inject pre-empt or post-step decisions; default just inlines the
+  // operand() and step() to inject pre-empt or post-step decisions; default just inlines the
   // op-then-id rule. Given a token, reads on from it as the left operand.
   expr = (p = 0, end, token) => {
     let cc, newNode, outer = stop, is = end ? open(p, end) : outer;
 
-    while ((cc = parse.space()) && cc !== end && !(is && is(cc)) && (newNode = parse.step(token, p, cc, expr))) token = newNode;
+    while ((cc = parse.space()) && cc !== end && !(is && is(cc)) && (newNode = token ? parse.step(token, p, cc) : parse.operand(p, cc))) token = newNode;
 
-    if (end) close(p, end, outer);
+    if (end) close(p, end, outer, cc);
 
     return token;
   },
@@ -89,9 +89,9 @@ export let idx, cur,
 
   // is char an id?
   id = parse.id = c =>
-    (c >= 48 && c <= 57) ||
-    (c >= 65 && c <= 90) ||
     (c >= 97 && c <= 122) ||
+    (c >= 65 && c <= 90) ||
+    (c >= 48 && c <= 57) ||
     c == 36 || c == 95 ||
     (c >= 192 && c != 215 && c != 247),
 
@@ -190,7 +190,8 @@ const dispatch = (ops, tail, by = [], one = ops.filter(d => d.l < 2),
   }) => {
   for (const d of ops) if (d.l > 1) (by[d.op.charCodeAt(1)] ||= []).push(d);
   by.forEach(list => list.push(...one));
-  return fn.ops = ops, fn.tail = tail, fn;
+  // at() - the ops that can be spelled at idx, for a layer to look at
+  return fn.at = () => by[cur.charCodeAt(idx + 1)] || one, fn.ops = ops, fn.tail = tail, fn;
 };
 
 // add op descriptor for its first char; pre-token handler stays as tail.
@@ -210,10 +211,12 @@ parse.space = (cc) => {
   return cc;
 };
 
-// One Pratt iteration: try operator, else identifier (only at start).
-// Returns truthy node or null so wrapper overrides can chain via `??`.
-parse.step = (a, p, cc, expr, fn) =>
-  ((fn = lookup[cc]) && fn(a, p)) || (a ? null : next(parse.id) || null);
+// What begins an expression at `p`, where `cc` stands: a prefix or a literal, else an identifier.
+parse.operand = (p, cc, fn) => ((fn = lookup[cc]) && fn(null, p)) || next(parse.id);
+
+// One turn of the loop past it: an operator goes on from `a`, or falsy ends the expression.
+// Two hooks, not one: a layer over operands costs operators nothing.
+parse.step = (a, p, cc, fn) => (fn = lookup[cc]) && fn(a, p);
 
 // === Compile: AST → Evaluator ===
 

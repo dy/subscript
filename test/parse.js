@@ -381,6 +381,16 @@ test.fork('parse: a delimiter that is an operator elsewhere', { data: new URL('.
 })
 
 // Python's comprehension and Ruby's `puts`: a bracket read by hand, and a line's end
+test.fork('parse: a key is a keyword of the dialect before a `:`, of one letter too', { data: new URL('../', import.meta.url).href }, async ({ is }, root) => {
+  const { parse, keyword, literal, expr } = await import(root + 'feature/justin.js')
+  is(parse('// c\na'), 'a', 'a comment begins the first source')
+  for (const w of ['not', 'nothing']) keyword(w, 140, a => (a = expr(139.5)) && [w, a])
+  literal('e', 2.718)
+  is(parse('not e'), ['not', [, 2.718]])
+  for (const w of ['e', 'not', 'nothing', 'nothings']) is(parse(`{ ${w}: 1, ${w} : 2 }`), ['{}', [',', [':', w, [, 1]], [':', w, [, 2]]]], w)
+  is(parse('[not abc:d]'), ['[]', [':', ['not', 'abc'], 'd']], 'a `:` as far off as `nothing` is long')
+})
+
 test.fork('parse: a bracket of several parts, a line that ends', { data: new URL('../', import.meta.url).href }, async ({ is, throws }, root) => {
   const { parse, binary, token, keyword, expr, skip, word, until, within, eol } = await import(root + 'subscript.js')
   await import(root + 'feature/comment.js')

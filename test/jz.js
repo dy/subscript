@@ -61,7 +61,7 @@ test('jz: switch case boundaries terminate case bodies', () => {
 test('jz: ASI inside case body does not leak into the next case test', () => {
   // case 0 body ends with `;\n` (ASI sets parse.semi). The next case test
   // (`1`) and body (`x = 2`) must each start as a fresh expression — without
-  // an explicit clear, parse.step's `parse.semi === idx && p >= lvl` short-circuit
+  // an explicit clear, asi.js's `parse.semi === idx && p >= lvl` short-circuit
   // would refuse to consume them and the case-body loop would spin pushing
   // nulls until RangeError.
   is(parse(`switch (n) {

@@ -21,7 +21,7 @@ const id = parse.id,
   };
 
 // Spaces past ASCII: no-break and others, a byte order mark, U+2028 and U+2029
-const space = parse.space, ws = c => c > 159 && /\s/.test(String.fromCharCode(c));
+const space = parse.space, ws = c => /\s/.test(String.fromCharCode(c));
 
-parse.id = c => id(c) ? !ws(c) : c === MIDDOT || uesc();
-parse.space = c => { while (ws(c = space())) skip(); return c; };
+parse.id = c => id(c) ? c < 160 || !ws(c) : c === BSLASH ? uesc() : c === MIDDOT;
+parse.space = c => { while ((c = space()) > 159 && ws(c)) skip(); return c; };
