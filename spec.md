@@ -174,7 +174,7 @@ Keywords are literals — they have no operator, only a value.
 ### Templates
 ```
 ['`', [,'a'], 'x', [,'b']]    `a${x}b` (template literal)
-['``', 'tag', [,'a'], 'x']    tag`a${x}` (tagged template)
+['``', 'tag', [,'a'], 'x', [,'']]    tag`a${x}` (tagged template)
 ```
 
 Template literals contain string parts (as literals) interleaved with expression parts (as nodes).
