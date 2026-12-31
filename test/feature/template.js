@@ -78,6 +78,14 @@ test('template: tagged', t => {
   is(run('tag`hello ${name}!`', { tag: upper, name: 'world' }), 'hello WORLD!')
 })
 
+test('template: a literal in a tagged template is a value', t => {
+  const tag = (strings, ...values) => [[...strings], values]
+  is(run('tag`a${1}b`', { tag }), [['a', 'b'], [1]])
+  is(run('tag`${"x"}`', { tag }), [['', ''], ['x']])
+  is(run('tag`${true}${null}`', { tag }), [['', '', ''], [true, null]])
+  is(run('tag`${`q`} ${x}`', { tag, x: 2 }), [['', ' ', ''], ['q', 2]])
+})
+
 test('template: tagged with member access', t => {
   is(parse('a.b`hello`'), ['``', ['.', 'a', 'b'], [, 'hello']])
 

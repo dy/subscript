@@ -182,3 +182,14 @@ test('stringify: printed source parses to the same tree', () => {
   const files = ['parse.js', 'subscript.js', 'justin.js', 'jessie.js', ...walk('feature'), ...walk('eval'), ...walk('util')]
   is(files.filter(f => !same(fs.readFileSync(f, 'utf8'))), [], 'every source file of this package')
 })
+
+test('stringify: a literal in a template stays a value', () => {
+  for (const s of ['tag`a${1}b`', 'tag`${"x"}`', 'tag`${true}${null}`', '`a${1}b`', '`${"x"} ${y}`'])
+    is(parse(gen(s)), parse(s), s)
+})
+
+test('stringify: the text of a template is escaped', () => {
+  for (const text of ['a\\b', '\\', '\\n', '`', '${x}', '\r\n'])
+    for (const tree of [['`', [, text], 'x', [, '']], ['``', 'tag', [, text]]])
+      is(Function('x', 'tag', 'return ' + codegen(tree))('', s => s[0]), text)
+})

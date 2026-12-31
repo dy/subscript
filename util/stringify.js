@@ -162,8 +162,11 @@ const methodOf = (k, v) =>
 generator(':', (k, v) => methodOf(k, v) ?? codegen(k) + ': ' + codegen(v));
 
 // Template literals
-generator('`', (...parts) => '`' + parts.map(p => p?.[0] === undefined ? String(p[1]).replace(/`/g, '\\`').replace(/\$/g, '\\$') : '${' + codegen(p) + '}').join('') + '`');
-generator('``', (tag, ...parts) => codegen(tag) + '`' + parts.map(p => p?.[0] === undefined ? String(p[1]).replace(/`/g, '\\`').replace(/\$/g, '\\$') : '${' + codegen(p) + '}').join('') + '`');
+// Strings and expressions alternate: a literal at an odd place is a value, `${1}`
+const text = s => String(s).replace(/[\\`$]/g, '\\$&').replace(/\r/g, '\\r');
+const body = parts => '`' + parts.map((p, i) => i % 2 ? '${' + codegen(p) + '}' : text(p[1])).join('') + '`';
+generator('`', (...parts) => body(parts));
+generator('``', (tag, ...parts) => codegen(tag) + body(parts));
 
 // Regex constructor: ['//', pattern, flags?]
 generator('//', (a, b) => '/' + a + '/' + (b || ''));
